@@ -2,15 +2,18 @@
 Lists and switches the video modes of the current graphical session, in any environment:
 
   GNOME (Mutter)                       DBus org.gnome.Mutter.DisplayConfig
-  KDE Plasma                           kscreen-doctor
   COSMIC (Pop!_OS)                     cosmic-randr
   wlroots (sway, labwc, Hyprland...)   wlr-randr
+  KDE Plasma                           kscreen-doctor
   X11 (XFCE, MATE, i3...)              xrandr
 
-detect() tries each backend in that order and takes the first that lists an output, so it does not
+survey() tries each backend in that order and takes the first that lists an output, so it does not
 depend on the desktop name: wlr-randr also drives the other compositors with wlr-output-management
-(Hyprland, niri, Wayfire...), kscreen-doctor works on KDE under X11 or Wayland, and xrandr skips the
-XWayland outputs it cannot change. diagnose() says why each backend was left out.
+(Hyprland, niri, Wayfire...), and kscreen-doctor works on KDE under X11 or Wayland. In a Wayland
+session an X11 tool only reaches XWayland, whose outputs the compositor ignores, so xrandr is left
+out and kscreen-doctor has to talk Wayland. There kscreen-doctor waits for KWin until the timeout
+when another compositor runs, while cosmic-randr and wlr-randr fail at once on KWin, so they go
+first. survey() also says why each backend before the one it takes was left out.
 
 Needs no GTK: GNOME uses only Gio, loaded when the backend is tested.
 
@@ -27,12 +30,18 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from virtual_monitor import session
+
 KERNEL_COMMAND_LINE = Path("/proc/cmdline")
 MUTTER = ("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig", "org.gnome.Mutter.DisplayConfig")
 TABLET_SCALE = 1.5
 TABLET_MINIMUM_HEIGHT = 1500
 TABLET_MAXIMUM_ASPECT = 1.6
 XFT_DPI_AT_1X = 96
+# A tool may wait for a compositor that never answers it, as kscreen-doctor does on sway
+COMMAND_TIMEOUT_SECONDS = 10
+# Setting a mode can take longer: link training, several monitors
+APPLY_TIMEOUT_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -79,11 +88,15 @@ def command_message(error):
     return lines[0]
 
 
-def run(command):
+def run(command, environment=None, timeout=None):
+    """What command prints; environment None keeps the one of the app, timeout None is COMMAND_TIMEOUT_SECONDS."""
+    seconds = timeout or COMMAND_TIMEOUT_SECONDS
     try:
-        return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+        return subprocess.run(command, capture_output=True, text=True, check=True, timeout=seconds, env=environment).stdout
     except FileNotFoundError:
         raise DisplayError(f"{command[0]} is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise DisplayError(f"{command[0]} did not answer in {seconds} seconds") from None
     except subprocess.CalledProcessError as error:
         raise DisplayError(f"{' '.join(command[:2])}: {command_message(error)}") from None
 
@@ -94,6 +107,25 @@ def missing_variable(name):
         return ""
 
     return f"{name} is not set"
+
+
+def wayland_session():
+    """True when WAYLAND_DISPLAY names a socket a compositor listens on; a variable inherited from an
+    earlier session may name one that is gone."""
+    name = os.environ.get("WAYLAND_DISPLAY")
+    folder = os.environ.get("XDG_RUNTIME_DIR")
+    return bool(name and folder) and session.accepts_connection(Path(folder) / name)
+
+
+def kscreen_environment():
+    """In a Wayland session kscreen-doctor talks Wayland. Qt picks xcb without its Wayland plugin, with
+    QT_QPA_PLATFORM=xcb exported or with XDG_SESSION_TYPE=x11, and kscreen-doctor would then change
+    XWayland's outputs, not KWin's; forced, a missing plugin makes it fail, and the backend is left
+    out. None keeps the environment of the app."""
+    if not wayland_session():
+        return None
+
+    return {**os.environ, "QT_QPA_PLATFORM": "wayland"}
 
 
 def missing_tool(tool):
@@ -323,7 +355,7 @@ def set_xfce_dpi(scale):
         return
 
     dpi = str(round(XFT_DPI_AT_1X * scale))
-    run(["xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI", "-n", "-t", "int", "-s", dpi])
+    run(["xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI", "-n", "-t", "int", "-s", dpi], timeout=APPLY_TIMEOUT_SECONDS)
 
 
 class Backend:
@@ -347,11 +379,16 @@ class XrandrBackend(Backend):
 
     @staticmethod
     def requirement():
-        """Why the backend cannot run here; "" when it can."""
+        """Why the backend cannot run here; "" when it can. In a Wayland session xrandr only reaches XWayland."""
+        if wayland_session():
+            return "a Wayland session, where it only reaches XWayland"
+
         return missing_variable("DISPLAY") or missing_tool("xrandr")
 
     def outputs(self):
-        """Connected outputs, without the XWAYLAND ones: a Wayland session ignores modes set on them."""
+        """Connected outputs, without the XWAYLAND ones that an older XWayland names so: the compositor
+        ignores modes set on them. A newer XWayland names its outputs after the compositor's, which only
+        wayland_session() tells apart."""
         outputs = parse_xrandr(run(["xrandr", "--query"]))
         real = {name: modes for name, modes in outputs.items() if not name.startswith("XWAYLAND")}
         if outputs and not real:
@@ -361,8 +398,17 @@ class XrandrBackend(Backend):
 
     def apply(self, change, persistent):
         size, rate = change.mode_id.split("@")
-        run(["xrandr", "--output", change.connector, "--mode", size, "--rate", rate])
+        run(["xrandr", "--output", change.connector, "--mode", size, "--rate", rate], timeout=APPLY_TIMEOUT_SECONDS)
         set_xfce_dpi(change.scale)
+
+
+def wlr_mode(mode_id):
+    """The --mode of wlr-randr; a headless output's mode has no refresh rate, which wlr-randr refuses."""
+    size, refresh = mode_id.split("@")
+    if float(refresh) == 0:
+        return size
+
+    return f"{mode_id}Hz"
 
 
 class WlrBackend(Backend):
@@ -382,10 +428,11 @@ class WlrBackend(Backend):
                 "--output",
                 change.connector,
                 "--mode",
-                f"{change.mode_id}Hz",
+                wlr_mode(change.mode_id),
                 "--scale",
                 f"{change.scale:g}",
-            ]
+            ],
+            timeout=APPLY_TIMEOUT_SECONDS,
         )
 
 
@@ -397,7 +444,7 @@ class KScreenBackend(Backend):
         return missing_tool("kscreen-doctor")
 
     def outputs(self):
-        return parse_kscreen(run(["kscreen-doctor", "-j"]))
+        return parse_kscreen(run(["kscreen-doctor", "-j"], kscreen_environment()))
 
     def apply(self, change, persistent):
         output = f"output.{change.connector}"
@@ -406,7 +453,9 @@ class KScreenBackend(Backend):
                 "kscreen-doctor",
                 f"{output}.mode.{change.mode_id}",
                 f"{output}.scale.{change.scale:g}",
-            ]
+            ],
+            kscreen_environment(),
+            APPLY_TIMEOUT_SECONDS,
         )
 
 
@@ -434,7 +483,8 @@ class CosmicBackend(Backend):
                 rate,
                 "--scale",
                 f"{change.scale:g}",
-            ]
+            ],
+            timeout=APPLY_TIMEOUT_SECONDS,
         )
 
 
@@ -492,11 +542,11 @@ class MutterBackend(Backend):
         self.proxy.call_sync("ApplyMonitorsConfig", arguments, Gio.DBusCallFlags.NONE, -1, None)
 
 
-BACKENDS = (MutterBackend, KScreenBackend, CosmicBackend, WlrBackend, XrandrBackend)
+BACKENDS = (MutterBackend, CosmicBackend, WlrBackend, KScreenBackend, XrandrBackend)
 
 
 def probe(backend_class):
-    """(backend, "") when backend_class lists an output in this session; (None, why not) otherwise."""
+    """(backend, None) when backend_class lists an output in this session; (None, why not) otherwise."""
     reason = backend_class.requirement()
     if reason:
         return None, reason
@@ -510,18 +560,26 @@ def probe(backend_class):
     if not outputs:
         return None, "no connected output"
 
-    return backend, ""
+    return backend, None
+
+
+def survey():
+    """(the first backend that works in the current session or None, [(backend name, why it does not
+    work)] for the ones tried before it); each backend is probed once, since one may wait for its timeout."""
+    reasons = []
+    for backend_class in BACKENDS:
+        backend, reason = probe(backend_class)
+        if backend is not None:
+            return backend, reasons
+
+        reasons.append((backend_class.name, reason))
+
+    return None, reasons
 
 
 def detect():
     """The first backend that works in the current session, or None."""
-    backends = (probe(backend_class)[0] for backend_class in BACKENDS)
-    return next((backend for backend in backends if backend is not None), None)
-
-
-def diagnose():
-    """(backend name, why it does not work) for every backend, to explain a None from detect()."""
-    return [(backend_class.name, probe(backend_class)[1]) for backend_class in BACKENDS]
+    return survey()[0]
 
 
 def command_line_connector():

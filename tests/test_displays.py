@@ -1,5 +1,6 @@
 import dataclasses
 import json
+import socket
 import subprocess
 import sys
 import tempfile
@@ -101,6 +102,17 @@ def sized_mutter_monitor(connector, width, height, scales):
 
 def logical(left, primary, *connectors):
     return (left, 0, 1.0, 0, primary, [(connector, "VHD", "Virtual", "0") for connector in connectors], {})
+
+
+def live_wayland_session(test_case):
+    """The environment of a Wayland session whose compositor listens on XDG_RUNTIME_DIR/wayland-0."""
+    folder = tempfile.TemporaryDirectory(dir="/tmp")
+    test_case.addCleanup(folder.cleanup)
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    test_case.addCleanup(server.close)
+    server.bind(str(Path(folder.name) / "wayland-0"))
+    server.listen()
+    return {"XDG_RUNTIME_DIR": folder.name, "WAYLAND_DISPLAY": "wayland-0"}
 
 
 class FakeBackend(displays.Backend):
@@ -247,7 +259,9 @@ class SetXfceDpiTest(unittest.TestCase):
         with mock.patch("shutil.which", return_value="/usr/bin/xfconf-query") as which, mock.patch.object(displays, "run") as run:
             displays.set_xfce_dpi(1.5)
 
-        run.assert_called_once_with(["xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI", "-n", "-t", "int", "-s", "144"])
+        run.assert_called_once_with(
+            ["xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI", "-n", "-t", "int", "-s", "144"], timeout=displays.APPLY_TIMEOUT_SECONDS
+        )
         which.assert_called_once_with("xfconf-query")
 
     def test_skips_without_xfconf(self):
@@ -331,6 +345,26 @@ class RunTest(unittest.TestCase):
         error = subprocess.CalledProcessError(1, ["xrandr"], output="  stdout line\n", stderr="")
         self.assertEqual(displays.command_message(error), "stdout line")
 
+    def test_a_command_that_does_not_answer_fails(self):
+        with mock.patch.object(displays, "COMMAND_TIMEOUT_SECONDS", 0.2):
+            with self.assertRaises(displays.DisplayError) as raised:
+                displays.run([sys.executable, "-c", "import time; time.sleep(5)"])
+
+        self.assertEqual(str(raised.exception), f"{sys.executable} did not answer in 0.2 seconds")
+
+    def test_a_given_timeout_replaces_the_default(self):
+        with self.assertRaises(displays.DisplayError) as raised:
+            displays.run([sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.2)
+
+        self.assertEqual(str(raised.exception), f"{sys.executable} did not answer in 0.2 seconds")
+
+    def test_the_environment_reaches_the_command(self):
+        script = "import os; print(os.environ.get('QT_QPA_PLATFORM'), os.environ.get('HOME'))"
+        self.assertEqual(displays.run([sys.executable, "-c", script], {"QT_QPA_PLATFORM": "wayland"}), "wayland None\n")
+
+        with mock.patch.dict("os.environ", {"QT_QPA_PLATFORM": "xcb"}):
+            self.assertEqual(displays.run([sys.executable, "-c", script]).split()[0], "xcb")
+
     def test_missing_tool(self):
         with self.assertRaisesRegex(displays.DisplayError, "^no-such-tool-here is not installed$"):
             displays.run(["no-such-tool-here", "--query"])
@@ -382,12 +416,32 @@ class CommandBackendsTest(unittest.TestCase):
                     "60.010",
                     "--scale",
                     "1.5",
-                ]
+                ],
+                timeout=displays.APPLY_TIMEOUT_SECONDS,
             )
 
     def test_kscreen_does_not_need_the_kde_desktop_name(self):
         with mock.patch.dict("os.environ", {"XDG_CURRENT_DESKTOP": "XFCE"}), mock.patch("shutil.which", return_value="/x"):
             self.assertEqual(displays.KScreenBackend.requirement(), "")
+
+    def test_xrandr_is_left_out_of_a_wayland_session(self):
+        environment = {"DISPLAY": ":0", **live_wayland_session(self)}
+        with mock.patch.dict("os.environ", environment, clear=True), mock.patch("shutil.which", return_value="/usr/bin/xrandr"):
+            self.assertEqual(displays.XrandrBackend.requirement(), "a Wayland session, where it only reaches XWayland")
+
+    def test_a_wayland_display_nothing_listens_on_is_no_wayland_session(self):
+        session = live_wayland_session(self)
+        cases = [
+            {"DISPLAY": ":0", "XDG_RUNTIME_DIR": session["XDG_RUNTIME_DIR"], "WAYLAND_DISPLAY": "wayland-9"},
+            {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"},
+            {"DISPLAY": ":0", "XDG_RUNTIME_DIR": session["XDG_RUNTIME_DIR"]},
+        ]
+        for environment in cases:
+            with self.subTest(environment=environment), mock.patch.dict("os.environ", environment, clear=True):
+                with mock.patch("shutil.which", return_value="/usr/bin/xrandr"):
+                    self.assertEqual(displays.XrandrBackend.requirement(), "")
+
+                self.assertIsNone(displays.kscreen_environment())
 
     def test_xrandr_skips_xwayland_outputs(self):
         text = XRANDR.replace("DP-1 connected", "XWAYLAND0 connected")
@@ -396,8 +450,24 @@ class CommandBackendsTest(unittest.TestCase):
 
     def test_xrandr_with_only_xwayland_outputs_fails(self):
         text = "XWAYLAND0 connected 1920x1080+0+0\n   1920x1080     59.96*+\n"
-        with mock.patch.object(displays, "run", return_value=text), self.assertRaisesRegex(displays.DisplayError, "^only XWayland outputs, which xrandr cannot change$"):
-            displays.XrandrBackend().outputs()
+        with mock.patch.object(displays, "run", return_value=text):
+            with self.assertRaisesRegex(displays.DisplayError, "^only XWayland outputs, which xrandr cannot change$"):
+                displays.XrandrBackend().outputs()
+
+    def test_kscreen_talks_wayland_in_a_wayland_session(self):
+        backend = displays.KScreenBackend()
+        environment = {**live_wayland_session(self), "HOME": "/home/tester"}
+        expected = {**environment, "QT_QPA_PLATFORM": "wayland"}
+        with mock.patch.dict("os.environ", environment, clear=True), mock.patch.object(displays, "run", return_value=KSCREEN) as run:
+            backend.outputs()
+            self.assertEqual(run.call_args.args, (["kscreen-doctor", "-j"], expected))
+
+            backend.apply(change("HDMI-A-1", "2"), False)
+            self.assertEqual(run.call_args.args[1:], (expected, displays.APPLY_TIMEOUT_SECONDS))
+
+    def test_kscreen_keeps_the_environment_outside_wayland(self):
+        with mock.patch.dict("os.environ", {"DISPLAY": ":0"}, clear=True):
+            self.assertIsNone(displays.kscreen_environment())
 
     def test_xrandr_without_outputs_is_empty(self):
         with mock.patch.object(displays, "run", return_value=""):
@@ -411,7 +481,7 @@ class CommandBackendsTest(unittest.TestCase):
             run.assert_called_with(["xrandr", "--query"])
             backend.apply(change("HDMI-1", "2560x1080@59.98"), True)
             run.assert_called_with(
-                ["xrandr", "--output", "HDMI-1", "--mode", "2560x1080", "--rate", "59.98"]
+                ["xrandr", "--output", "HDMI-1", "--mode", "2560x1080", "--rate", "59.98"], timeout=displays.APPLY_TIMEOUT_SECONDS
             )
 
     def test_wlr(self):
@@ -421,17 +491,27 @@ class CommandBackendsTest(unittest.TestCase):
             run.assert_called_with(["wlr-randr", "--json"])
             backend.apply(change("HDMI-A-1", "1920x1080@60.000"), False)
             run.assert_called_with(
-                ["wlr-randr", "--output", "HDMI-A-1", "--mode", "1920x1080@60.000Hz", "--scale", "1"]
+                ["wlr-randr", "--output", "HDMI-A-1", "--mode", "1920x1080@60.000Hz", "--scale", "1"],
+                timeout=displays.APPLY_TIMEOUT_SECONDS,
             )
+
+    def test_wlr_gives_a_mode_without_refresh_rate_by_its_size(self):
+        with mock.patch.object(displays, "run") as run:
+            displays.WlrBackend().apply(change("HEADLESS-1", "1280x720@0.000", 2), False)
+
+        run.assert_called_once_with(
+            ["wlr-randr", "--output", "HEADLESS-1", "--mode", "1280x720", "--scale", "2"], timeout=displays.APPLY_TIMEOUT_SECONDS
+        )
+        self.assertEqual(displays.wlr_mode("1920x1080@59.940"), "1920x1080@59.940Hz")
 
     def test_kscreen(self):
         backend = displays.KScreenBackend()
-        with mock.patch.object(displays, "run", return_value=KSCREEN) as run:
+        with mock.patch.dict("os.environ", {"DISPLAY": ":0"}, clear=True), mock.patch.object(displays, "run", return_value=KSCREEN) as run:
             self.assertEqual(backend.connectors(), ["HDMI-A-1", "DP-1"])
-            run.assert_called_with(["kscreen-doctor", "-j"])
+            run.assert_called_with(["kscreen-doctor", "-j"], None)
             backend.apply(change("HDMI-A-1", "2"), False)
             run.assert_called_with(
-                ["kscreen-doctor", "output.HDMI-A-1.mode.2", "output.HDMI-A-1.scale.1"]
+                ["kscreen-doctor", "output.HDMI-A-1.mode.2", "output.HDMI-A-1.scale.1"], None, displays.APPLY_TIMEOUT_SECONDS
             )
 
     def test_xrandr_sets_xfce_dpi_after_the_mode(self):
@@ -567,23 +647,36 @@ class DetectTest(unittest.TestCase):
         with mock.patch.object(displays, "BACKENDS", (missing,)):
             self.assertIsNone(displays.detect())
 
-    def test_diagnose_says_why_each_backend_fails(self):
+    def test_survey_says_why_each_backend_before_the_working_one_fails(self):
+        working = probe_backend("Working")
         backends = (
             probe_backend("Missing", reason="wlr-randr is not installed"),
             probe_backend("Broken", error=RuntimeError("xrandr --query: Can't open display :0")),
             probe_backend("Empty", listed={}),
-            probe_backend("Working"),
+            working,
+            probe_backend("Later", error=AssertionError("probed after the working backend")),
         )
         with mock.patch.object(displays, "BACKENDS", backends):
-            self.assertEqual(
-                displays.diagnose(),
-                [
-                    ("Missing", "wlr-randr is not installed"),
-                    ("Broken", "xrandr --query: Can't open display :0"),
-                    ("Empty", "no connected output"),
-                    ("Working", ""),
-                ],
-            )
+            backend, reasons = displays.survey()
+
+        self.assertIsInstance(backend, working)
+        self.assertEqual(
+            reasons,
+            [
+                ("Missing", "wlr-randr is not installed"),
+                ("Broken", "xrandr --query: Can't open display :0"),
+                ("Empty", "no connected output"),
+            ],
+        )
+
+    def test_survey_probes_each_backend_once(self):
+        missing = probe_backend("Missing", reason="wlr-randr is not installed")
+        with mock.patch.object(displays, "BACKENDS", (missing,)), mock.patch.object(
+            displays, "probe", wraps=displays.probe
+        ) as probe:
+            self.assertEqual(displays.survey(), (None, [("Missing", "wlr-randr is not installed")]))
+
+        probe.assert_called_once_with(missing)
 
     def test_probe_catches_a_failing_constructor(self):
         class FailingConstructor(ProbeBackend):
@@ -594,14 +687,18 @@ class DetectTest(unittest.TestCase):
 
         self.assertEqual(displays.probe(FailingConstructor), (None, "DBus refused"))
 
-    def test_backend_order_prefers_native_tools(self):
+        backend, reason = displays.probe(probe_backend("Working"))
+        self.assertIsInstance(backend, ProbeBackend)
+        self.assertIsNone(reason)
+
+    def test_backend_order_prefers_native_tools_and_tries_kscreen_late(self):
         self.assertEqual(
             displays.BACKENDS,
             (
                 displays.MutterBackend,
-                displays.KScreenBackend,
                 displays.CosmicBackend,
                 displays.WlrBackend,
+                displays.KScreenBackend,
                 displays.XrandrBackend,
             ),
         )
@@ -666,9 +763,9 @@ class BoundaryTest(unittest.TestCase):
             [(backend_class.name, backend_class.native_persist) for backend_class in displays.BACKENDS],
             [
                 ("GNOME (Mutter)", True),
-                ("KDE Plasma (kscreen-doctor)", False),
                 ("COSMIC (cosmic-randr)", False),
                 ("Wayland (wlr-randr)", False),
+                ("KDE Plasma (kscreen-doctor)", False),
                 ("X11 (xrandr)", False),
             ],
         )

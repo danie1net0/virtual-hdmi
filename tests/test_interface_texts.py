@@ -70,6 +70,8 @@ class InterfaceTextsTest(SnapshotTestCase):
             "cli.SESSION_HINT": cli.SESSION_HINT,
             "displays.MUTTER": displays.MUTTER,
             "displays.KERNEL_COMMAND_LINE": str(displays.KERNEL_COMMAND_LINE),
+            "displays.COMMAND_TIMEOUT_SECONDS": displays.COMMAND_TIMEOUT_SECONDS,
+            "displays.APPLY_TIMEOUT_SECONDS": displays.APPLY_TIMEOUT_SECONDS,
             "edid_setup.NOT_INSTALLED": edid_setup.NOT_INSTALLED,
             "edid_setup.WAIT_ATTEMPTS": edid_setup.WAIT_ATTEMPTS,
             "edid_setup.WAIT_MILLISECONDS": edid_setup.WAIT_MILLISECONDS,

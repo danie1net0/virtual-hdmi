@@ -26,6 +26,14 @@ class SessionTestCase(unittest.TestCase):
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.addCleanup(server.close)
         server.bind(str(path))
+        server.listen()
+        return path
+
+    def make_stale_socket(self, path):
+        """The socket file a process that crashed leaves behind: nothing listens on it."""
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(path))
+        server.close()
         return path
 
     def missing(self, environment=None):
@@ -116,6 +124,58 @@ class MissingVariablesTest(SessionTestCase):
 
         self.assertEqual(self.missing(), {"XDG_RUNTIME_DIR": str(self.runtime)})
 
+    def test_skips_a_wayland_socket_nothing_listens_on(self):
+        self.make_stale_socket(self.runtime / "wayland-0")
+        self.make_socket(self.runtime / "wayland-1")
+
+        self.assertEqual(self.missing(), {"XDG_RUNTIME_DIR": str(self.runtime), "WAYLAND_DISPLAY": "wayland-1"})
+
+    def test_connects_only_to_wayland_sockets(self):
+        """systemd starts the service behind a socket it holds, and GNOME XWayland, on a connection."""
+        self.make_stale_socket(self.runtime / "bus")
+        self.make_socket(self.runtime / "pipewire-0")
+        self.make_socket(self.runtime / "wayland-0")
+        self.make_stale_socket(self.x11 / "X0")
+        with mock.patch.object(session, "accepts_connection", wraps=session.accepts_connection) as accepts_connection:
+            missing = self.missing()
+
+        self.assertEqual(
+            missing,
+            {
+                "XDG_RUNTIME_DIR": str(self.runtime),
+                "DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.runtime / 'bus'}",
+                "WAYLAND_DISPLAY": "wayland-0",
+                "DISPLAY": ":0",
+            },
+        )
+        self.assertEqual([call.args[0].name for call in accepts_connection.call_args_list], ["wayland-0"])
+
+    def test_an_x11_desktop_does_not_take_a_nested_compositor_for_its_own(self):
+        self.make_socket(self.runtime / "wayland-0")
+        with mock.patch.object(session, "accepts_connection") as accepts_connection:
+            missing = self.missing({"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"})
+
+        self.assertEqual(missing, {"XDG_RUNTIME_DIR": str(self.runtime)})
+        accepts_connection.assert_not_called()
+
+    def test_an_ssh_shell_finds_the_wayland_session(self):
+        self.make_socket(self.runtime / "wayland-0")
+        for environment in (
+            {"XDG_SESSION_TYPE": "tty"},
+            {"DISPLAY": "localhost:10.0"},
+            {"DISPLAY": ":0", "XDG_SESSION_TYPE": "tty"},
+        ):
+            with self.subTest(environment=environment):
+                self.assertEqual(self.missing(environment)["WAYLAND_DISPLAY"], "wayland-0")
+
+    def test_a_set_wayland_display_connects_to_nothing(self):
+        self.make_socket(self.runtime / "wayland-0")
+        with mock.patch.object(session, "accepts_connection") as accepts_connection:
+            missing = self.missing({"WAYLAND_DISPLAY": "wayland-5"})
+
+        self.assertNotIn("WAYLAND_DISPLAY", missing)
+        accepts_connection.assert_not_called()
+
     def test_without_runtime_folder_finds_nothing(self):
         self.make_socket(self.x11 / "X0")
         missing = session.missing_variables({}, 2000, self.home, self.runtime_root, self.x11)
@@ -140,6 +200,9 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(session.socket_number(Path("wayland-12"), "wayland-"), 12)
         self.assertIsNone(session.socket_number(Path("wayland-0.lock"), "wayland-"))
         self.assertIsNone(session.socket_number(Path("X0"), "wayland-"))
+
+    def test_a_missing_path_accepts_no_connection(self):
+        self.assertIs(session.accepts_connection(Path("/nonexistent/socket")), False)
 
     def test_is_socket_of_a_missing_path(self):
         self.assertIs(session.is_socket(Path("/nonexistent/socket")), False)

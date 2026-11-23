@@ -139,23 +139,19 @@ def target_mode(arguments, modes):
     return current_mode(modes)
 
 
-def save_settings(arguments, backend, connector, mode_id):
-    """Saves --scale for the size of mode_id; an unknown mode keeps nothing."""
+def save_settings(arguments, mode):
+    """Saves --scale for the size of mode."""
     if arguments.scale is None:
-        return
-
-    mode = backend.find_mode(connector, mode_id)
-    if mode is None:
         return
 
     choice.save_setting(mode.width, mode.height, "scale", arguments.scale or None)
 
 
-def switch(arguments, backend, connector, mode_id, standard_output):
-    """Applies mode_id with --scale, and remembers it unless --temp."""
-    save_settings(arguments, backend, connector, mode_id)
-    choice.apply_mode(backend, connector, mode_id, not arguments.temp)
-    print(f"applied {mode_id} on {connector}", file=standard_output)
+def switch(arguments, backend, connector, mode, standard_output):
+    """Applies mode, a Mode the output lists, with --scale, and remembers it unless --temp."""
+    save_settings(arguments, mode)
+    choice.apply_mode(backend, connector, mode.id, not arguments.temp)
+    print(f"applied {mode.id} on {connector}", file=standard_output)
     return 0
 
 
@@ -188,13 +184,13 @@ def apply_size(arguments, backend, connector, standard_output, error_output):
 
     mode = edid_setup.listed_mode(backend.modes(connector), arguments.size, timing)
     if mode is not None:
-        return switch(arguments, backend, connector, mode.id, standard_output)
+        return switch(arguments, backend, connector, mode, standard_output)
 
     mode = set_size(arguments.size, timing, backend, connector, standard_output, error_output)
     if mode is None:
         return 1
 
-    return switch(arguments, backend, connector, mode.id, standard_output)
+    return switch(arguments, backend, connector, mode, standard_output)
 
 
 def run_action(arguments, backend, standard_output, error_output):
@@ -215,7 +211,13 @@ def run_action(arguments, backend, standard_output, error_output):
         print_modes(backend, connector, standard_output)
         return 0
 
-    return switch(arguments, backend, connector, mode_id, standard_output)
+    # kscreen-doctor ends with status 0 on a mode it does not know, and changes nothing
+    mode = backend.find_mode(connector, mode_id)
+    if mode is None:
+        print(f"{connector} does not list the mode {mode_id}; see virtual-monitor --list", file=error_output)
+        return 1
+
+    return switch(arguments, backend, connector, mode, standard_output)
 
 
 SESSION_HINT = (
@@ -225,9 +227,9 @@ SESSION_HINT = (
 
 
 def print_session_hint(error_output):
-    """Hints at a closed session when the user has no Wayland socket: an X display alone may be the
-    login screen's."""
-    if os.environ.get("WAYLAND_DISPLAY"):
+    """Hints at a closed session when no compositor of the user listens: an X display alone may be the
+    login screen's, and WAYLAND_DISPLAY may be inherited from a session that ended."""
+    if displays.wayland_session():
         return
 
     print(SESSION_HINT, file=error_output)
@@ -285,10 +287,9 @@ def main(command_line_arguments, standard_output=None, error_output=None):
     if arguments.auto_login:
         return auto_login(arguments.auto_login)
 
-    backend = displays.detect()
+    backend, reasons = displays.survey()
     if backend is None:
         print("No supported video environment in this session:", file=error_output)
-        reasons = displays.diagnose()
         for name, reason in reasons:
             print(f"  {name}: {reason}", file=error_output)
 

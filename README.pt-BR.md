@@ -141,7 +141,8 @@ bash tests/run.sh         # todos os testes
 bash tests/coverage.sh    # exige 100% (no macOS, veja o cabeçalho do script)
 ```
 
-Só a biblioteca padrão. O CI roda os testes no Python 3.9 e 3.13 e no bash 3.2, o bash do macOS.
+Só a biblioteca padrão. O CI roda os testes no Python 3.9 e 3.13 e no bash 3.2, o bash do macOS,
+e roda o app em compositores reais de GNOME, KDE, sway e X11, sem tela.
 Veja o [AGENTS.md](AGENTS.md) para a organização do código e as regras.
 
 ## Licença

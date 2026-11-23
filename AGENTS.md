@@ -12,8 +12,8 @@ modules) are notes, not defaults.
 - `virtual-monitor.py`: entry point. No arguments opens the window; `--list`, `--apply ID [--temp]`,
   `--next`, `--size WIDTHxHEIGHT`, `--restore`, `--scale N|auto`, `--install-edid [--output NAME] [--modes ...]`,
   `--auto-login [on|off]` and `--version` run in the terminal.
-- `virtual_monitor/`: `edid.py`, `displays.py` (Mutter, KScreen, cosmic-randr, wlr-randr, xrandr backends; `detect`
-  takes the first that lists an output, `diagnose` says why the others failed; `apply` takes a
+- `virtual_monitor/`: `edid.py`, `displays.py` (Mutter, cosmic-randr, wlr-randr, KScreen, xrandr backends; `detect`
+  takes the first that lists an output, `survey` also says why the ones before it failed; `apply` takes a
   `ModeChange` with the mode and desktop scale),
   `choice.py` (remembered resolution, autostart, and the scale saved per mode size in
   `settings.json`, with `auto_scale` as the default), `session.py` (fills the missing session
@@ -80,6 +80,16 @@ Every job runs on the Docker runner (tag `docker`, as a non-root user), so none 
 minutes; no job runs on macOS, so `tests/test_shell_portability.py` checks for GNU-only options and
 bash 4 features.
 A `vX.Y.Z` tag also runs the `release` job (Docker runner), which creates the GitLab release.
+
+`bash tests/compositors/run.sh SESSION` runs the app against a real compositor with no screen, in a
+Debian 13 container: `x11` (Xorg with the dummy driver), `gnome` (Mutter nested on Xvfb), `kde`
+(KWin's virtual output) and `sway` (headless, with xrandr, XWayland and kscreen-doctor installed:
+xrandr must be refused, also with `DISPLAY=:0`, and kscreen-doctor's wait for KWin ends at the
+timeout). It checks a switch through the compositor's own tool and `--next` through `--list` on
+x11 and gnome, and the scale through the compositor's tool on gnome, kde and sway (KWin's and
+sway's outputs have one mode each); CI runs every session in the `compositors` job. Run it after
+changing a backend in `displays.py`; the header has the `docker run` line. COSMIC and the output off and on of
+`set-edid.sh` stay out: Debian has no COSMIC, and the reconnect needs a DRM device.
 
 `bash tests/boot/run.sh IMAGE [aarch64|x86_64]` is the real boot test, by hand on macOS with QEMU:
 it runs `install-edid.sh` in a distribution's cloud image, reboots and checks the EDID the kernel

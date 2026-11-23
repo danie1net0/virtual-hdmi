@@ -4,17 +4,26 @@ shell opened over SSH or on a text console. Only fills what is missing, never ch
 
   XDG_RUNTIME_DIR           /run/user/<uid>
   DBUS_SESSION_BUS_ADDRESS  the session bus in it (GNOME is reached through DBus)
-  WAYLAND_DISPLAY           the first wayland-N socket in it (KDE, wlroots compositors)
+  WAYLAND_DISPLAY           the first wayland-N socket in it (KDE, wlroots compositors), unless
+                            XDG_SESSION_TYPE says x11: there a socket is a nested compositor's
   DISPLAY                   the X server socket in /tmp/.X11-unix (X11, or XWayland): the lowest one the
                             user owns, else the lowest one (the login screen may hold :0)
   XAUTHORITY                the X cookie that the display manager or the compositor wrote
 
-It only finds sessions of the same user: the sockets of other users are not readable anyway.
+A wayland-N socket counts only when it accepts a connection: a compositor that crashed leaves its
+socket behind, which would hide a live one with a higher number, and with it the Wayland tools
+would fail to connect instead of saying the session is not Wayland. A shell that has no session
+type of x11 (over SSH, even with DISPLAY=:0 exported, or in a desktop started with startx) cannot
+tell an X11 desktop that runs a nested compositor from a Wayland desktop, so it takes the socket
+for the session's. The other sockets are only looked at, never connected to: systemd starts the service behind a socket
+it holds (and GNOME starts XWayland) on the first connection. It only finds sessions of the same
+user: the sockets of other users are not readable anyway.
 """
 
 import contextlib
 import os
 import re
+import socket
 import stat
 from pathlib import Path
 
@@ -29,6 +38,17 @@ def is_socket(path):
         return stat.S_ISSOCK(path.stat().st_mode)
     except OSError:
         return False
+
+
+def accepts_connection(path):
+    """True when path is a Unix socket that something listens on; a file or a stale socket refuses."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        try:
+            client.connect(str(path))
+        except OSError:
+            return False
+
+    return True
 
 
 def runtime_folder(environment, uid, root=RUNTIME_ROOT):
@@ -58,15 +78,16 @@ def owner(path):
         return path.stat().st_uid
 
 
-def lowest_socket(folder, prefix, uid=None):
-    """Name of the prefix + N socket in folder with the lowest N, those owned by uid first; or None."""
+def lowest_socket(folder, prefix, uid=None, usable=is_socket):
+    """Name of the prefix + N socket in folder with the lowest N, those owned by uid first; or None.
+    usable(path) says whether a socket of that name counts; no other entry is tried."""
     try:
         entries = list(folder.iterdir())
     except OSError:
         return None
 
-    numbered = [(socket_number(entry, prefix), entry) for entry in entries if is_socket(entry)]
-    ranked = [(owner(entry) != uid, number, entry.name) for number, entry in numbered if number is not None]
+    numbered = [(socket_number(entry, prefix), entry) for entry in entries]
+    ranked = [(owner(entry) != uid, number, entry.name) for number, entry in numbered if number is not None and usable(entry)]
     if not ranked:
         return None
 
@@ -82,24 +103,34 @@ def xauthority(runtime, home):
     return next((str(candidate) for candidate in candidates if candidate.is_file()), None)
 
 
-def add_runtime_variables(found, environment, runtime):
+def add_bus_variable(found, environment, runtime):
     if not environment.get("DBUS_SESSION_BUS_ADDRESS") and is_socket(runtime / "bus"):
         found["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime / 'bus'}"
 
-    wayland = lowest_socket(runtime, "wayland-")
-    if not environment.get("WAYLAND_DISPLAY") and wayland:
-        found["WAYLAND_DISPLAY"] = wayland
+
+def add_wayland_variable(found, environment, runtime):
+    """An X11 desktop may run a Wayland compositor in a window (weston for Waydroid, cage), whose
+    socket is not the session's. DISPLAY does not tell: over SSH it is often exported as :0 on a
+    Wayland desktop, where :0 is XWayland."""
+    if environment.get("WAYLAND_DISPLAY") or environment.get("XDG_SESSION_TYPE") == "x11":
+        return
+
+    wayland = lowest_socket(runtime, "wayland-", usable=accepts_connection)
+    if wayland is None:
+        return
+
+    found["WAYLAND_DISPLAY"] = wayland
 
 
 def add_x11_variables(found, environment, runtime, home, x11_sockets, uid):
     if environment.get("DISPLAY"):
         return
 
-    socket = lowest_socket(x11_sockets, "X", uid)
-    if socket is None:
+    x11_socket = lowest_socket(x11_sockets, "X", uid)
+    if x11_socket is None:
         return
 
-    found["DISPLAY"] = f":{socket[1:]}"
+    found["DISPLAY"] = f":{x11_socket[1:]}"
     cookie = xauthority(runtime, home)
     if not environment.get("XAUTHORITY") and cookie:
         found["XAUTHORITY"] = cookie
@@ -115,7 +146,8 @@ def missing_variables(environment, uid, home, runtime_root=RUNTIME_ROOT, x11_soc
     if not environment.get("XDG_RUNTIME_DIR"):
         found["XDG_RUNTIME_DIR"] = str(runtime)
 
-    add_runtime_variables(found, environment, runtime)
+    add_bus_variable(found, environment, runtime)
+    add_wayland_variable(found, environment, runtime)
     add_x11_variables(found, environment, runtime, home, x11_sockets, uid)
     return found
 

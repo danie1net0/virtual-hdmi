@@ -49,12 +49,12 @@ class CliTest(unittest.TestCase):
             {"HDMI-1": [mode("3440x1440@59.24", preferred=True), mode("2560x1080@59.98", current=True), mode("1920x1080@60.00")]}
         )
 
-    def run_cli(self, command_line_arguments, backend="default"):
+    def run_cli(self, command_line_arguments, backend="default", reasons=()):
         if backend == "default":
             backend = self.backend
 
         standard_output, error_output = io.StringIO(), io.StringIO()
-        with mock.patch.object(displays, "detect", return_value=backend):
+        with mock.patch.object(displays, "survey", return_value=(backend, list(reasons))):
             code = cli.main(command_line_arguments, standard_output, error_output)
 
         return code, standard_output.getvalue(), error_output.getvalue()
@@ -75,16 +75,25 @@ class CliTest(unittest.TestCase):
 
     def test_no_session_without_display_says_to_log_in(self):
         environment = {key: value for key, value in os.environ.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
-        with mock.patch.object(displays, "diagnose", return_value=[]), mock.patch.dict("os.environ", environment, clear=True):
-            code, _standard_output, error_output = self.run_cli(["--list"], backend=None)
+        with mock.patch.dict("os.environ", environment, clear=True):
+            code, _standard_output, error_output = self.run_cli(["--list"], backend=None, reasons=[])
+
+        self.assertEqual(code, 1)
+        self.assertEqual(error_output.splitlines()[-1], cli.SESSION_HINT)
+
+    def test_a_wayland_display_of_an_ended_session_still_says_to_log_in(self):
+        with mock.patch.dict("os.environ", {"WAYLAND_DISPLAY": "wayland-1"}), mock.patch.object(
+            displays, "wayland_session", return_value=False
+        ):
+            code, _standard_output, error_output = self.run_cli(["--list"], backend=None, reasons=[])
 
         self.assertEqual(code, 1)
         self.assertEqual(error_output.splitlines()[-1], cli.SESSION_HINT)
 
     def test_no_connected_output_suggests_the_virtual_edid(self):
         reasons = [("COSMIC (cosmic-randr)", "no connected output"), ("X11 (xrandr)", "DISPLAY is not set")]
-        with mock.patch.object(displays, "diagnose", return_value=reasons), mock.patch.dict("os.environ", {"WAYLAND_DISPLAY": "wayland-1"}):
-            code, _standard_output, error_output = self.run_cli(["--list"], backend=None)
+        with mock.patch.object(displays, "wayland_session", return_value=True):
+            code, _standard_output, error_output = self.run_cli(["--list"], backend=None, reasons=reasons)
 
         self.assertEqual(code, 1)
         self.assertEqual(error_output.splitlines()[-1], cli.EDID_HINT)
@@ -93,11 +102,11 @@ class CliTest(unittest.TestCase):
         with mock.patch.object(cli.subprocess, "call", return_value=4) as call, mock.patch(
             "os.geteuid", return_value=effective_user_id
         ), mock.patch.dict("os.environ", environment), mock.patch("getpass.getuser", return_value="daniel"), mock.patch.object(
-            displays, "detect"
-        ) as detect:
+            displays, "survey"
+        ) as survey:
             code = cli.main(command_line_arguments, io.StringIO(), io.StringIO())
 
-        detect.assert_not_called()
+        survey.assert_not_called()
         return code, call.call_args.args[0]
 
     def test_auto_login_turns_it_on_for_the_user_with_sudo(self):
@@ -127,10 +136,10 @@ class CliTest(unittest.TestCase):
         standard_output, error_output = io.StringIO(), io.StringIO()
         with mock.patch.object(cli.edid_setup, "target_output", return_value=target), mock.patch.object(
             cli.subprocess, "call", return_value=code
-        ) as call, mock.patch.object(displays, "detect") as detect:
+        ) as call, mock.patch.object(displays, "survey") as survey:
             result = cli.main(command_line_arguments, standard_output, error_output)
 
-        detect.assert_not_called()
+        survey.assert_not_called()
         return result, standard_output.getvalue(), error_output.getvalue(), call
 
     def test_install_edid_on_the_picked_output_with_sudo(self):
@@ -178,8 +187,8 @@ class CliTest(unittest.TestCase):
 
     def test_no_session_says_why_each_backend_failed(self):
         reasons = [("GNOME (Mutter)", "GNOME Shell is not running"), ("X11 (xrandr)", "xrandr --query: Can't open display :0")]
-        with mock.patch.object(displays, "diagnose", return_value=reasons), mock.patch.dict("os.environ", {"WAYLAND_DISPLAY": "wayland-1"}):
-            code, standard_output, error_output = self.run_cli(["--list"], backend=None)
+        with mock.patch.object(displays, "wayland_session", return_value=True):
+            code, standard_output, error_output = self.run_cli(["--list"], backend=None, reasons=reasons)
 
         self.assertEqual((code, standard_output), (1, ""))
         self.assertEqual(
@@ -212,7 +221,7 @@ class CliTest(unittest.TestCase):
         self.assertIsNone(choice.load())
 
     def test_apply_failure(self):
-        backend = Backend({"HDMI-1": []}, error=RuntimeError("xrandr: cannot find mode"))
+        backend = Backend({"HDMI-1": [mode("9x9@1")]}, error=RuntimeError("xrandr: cannot find mode"))
         code, standard_output, error_output = self.run_cli(["--apply", "9x9@1"], backend=backend)
 
         self.assertEqual((code, standard_output), (1, ""))
@@ -281,7 +290,7 @@ class CliTest(unittest.TestCase):
 
     def test_without_streams_writes_to_standard_output_and_error(self):
         standard_output, error_output = io.StringIO(), io.StringIO()
-        with mock.patch.object(displays, "detect", return_value=self.backend), contextlib.redirect_stdout(
+        with mock.patch.object(displays, "survey", return_value=(self.backend, [])), contextlib.redirect_stdout(
             standard_output
         ), contextlib.redirect_stderr(error_output):
             listed = cli.main(["--list"])
@@ -427,12 +436,14 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(error_output, "Failed: the output has no current mode\n")
 
-    def test_settings_of_unknown_mode_are_not_saved(self):
-        backend = Backend({"HDMI-1": []})
-        self.run_cli(["--apply", "9x9@1", "--scale", "2"], backend=backend)
+    def test_a_mode_the_output_does_not_list_is_refused(self):
+        code, standard_output, error_output = self.run_cli(["--apply", "9x9@1", "--scale", "2"])
 
+        self.assertEqual((code, standard_output), (1, ""))
+        self.assertEqual(error_output, "HDMI-1 does not list the mode 9x9@1; see virtual-monitor --list\n")
+        self.assertEqual(self.backend.applied, [])
         self.assertEqual(choice.load_settings(), {})
-        self.assertEqual(backend.last_change, displays.ModeChange("HDMI-1", "9x9@1"))
+        self.assertIsNone(choice.load())
 
     def test_scale_argument(self):
         self.assertEqual(cli.scale_argument("1.5"), 1.5)
