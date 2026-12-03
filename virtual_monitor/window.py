@@ -14,6 +14,7 @@ GTK4/libadwaita window of the Virtual monitor:
 """
 
 import functools
+import shutil
 import sys
 from dataclasses import dataclass
 
@@ -34,46 +35,72 @@ EDID_HELP = (
 )
 NO_FREE_OUTPUT = "No free video output: every external output has something plugged in"
 REVERT_SECONDS = 15
+# The desktop needs a moment to report a mode it has just set
+REFRESH_DELAY_MILLISECONDS = 600
 SIZE_HELP = (
     "Any size, like the screen of the computer you connect from: WIDTHxHEIGHT. One that is not in the "
     "list gets a new EDID right away and asks for the administrator password."
 )
+# pkexec's own exit statuses: 126 when the user dismissed the password prompt, 127 when not authorized,
+# and also when no polkit authentication agent runs to ask for the password (sway, labwc, Hyprland,
+# a bare X11 session), which pkexec then says
+PKEXEC_FAILURES = {126: "Cancelled: the EDID did not change", 127: "Not authorized: the EDID did not change"}
+NO_AUTHENTICATION_AGENT = (
+    "No polkit authentication agent is running to ask for the administrator password, so the EDID did not "
+    "change. Run this in a terminal instead: {command}"
+)
+WAIT_TO_CLOSE = "Wait for the EDID change to end: closing now would stop it halfway"
+INSTALLED = "EDID installed"
+RESTART_NOW = "Restart for it to take effect. Restart now?"
+RESTART_YOURSELF = "Restart the computer for it to take effect."
+# What restarts the computer without root, the first one installed: systemd's, then elogind's on
+# distributions without systemd (Void, Alpine, Devuan); with neither, the user restarts it
+REBOOT_COMMANDS = (("systemctl", "reboot"), ("loginctl", "reboot"))
 SCALES = (("Automatic", None), ("100%", 1.0), ("125%", 1.25), ("150%", 1.5), ("175%", 1.75), ("200%", 2.0))
 
 
 @dataclass
 class PendingMode:
-    """A mode applied temporarily, waiting for Keep; without it, previous_id comes back."""
+    """A mode applied temporarily, waiting for Keep; without it, previous comes back."""
 
     dialog: object
-    mode_id: str
-    previous_id: str
+    mode: object
+    previous: object
     remaining: int = REVERT_SECONDS
 
 
 @dataclass
 class PendingSize:
-    """A size whose EDID was just set, waiting for the desktop to list it."""
+    """A size whose EDID was just set, waiting for the desktop to list it; text is the size as typed,
+    before the listing of the output before the change (edid_setup.listing)."""
 
+    text: str
     timing: object
     previous: object
+    before: list
     remaining: int = edid_setup.WAIT_ATTEMPTS
 
 
 def run_async(command, done):
-    """Runs argv without freezing the window and calls done(succeeded, output) at the end."""
-    process = Gio.Subprocess.new(command, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE)
+    """Runs argv without freezing the window and calls done(status, output) at the end, with the exit
+    status of the command, or None when it could not run. The output is read as bytes: in a locale
+    that is not UTF-8 a script prints other bytes, which the UTF-8 reading of Gio refuses."""
+    try:
+        process = Gio.Subprocess.new(command, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE)
+    except GLib.Error as error:  # the program is not installed
+        done(None, error.message)
+        return
 
     def finished(source, result):
         try:
-            _succeeded, output, _errors = source.communicate_utf8_finish(result)
+            _succeeded, output, _errors = source.communicate_finish(result)
         except GLib.Error as error:
-            done(False, error.message)
+            done(None, error.message)
             return
 
-        done(source.get_exit_status() == 0, output or "")
+        done(source.get_exit_status(), output.get_data().decode(errors="replace"))
 
-    process.communicate_utf8_async(None, None, finished)
+    process.communicate_async(None, None, finished)
 
 
 def edid_text(wanted):
@@ -110,9 +137,36 @@ def choice_index(choices, value):
     return next((index for index, (_label, choice_value) in enumerate(choices) if choice_value == value), 0)
 
 
+def percent_text(scale):
+    """The scale in whole percent, as GNOME Settings shows Mutter's fractional ones (1.7391 is 174%)."""
+    return f"{round(scale * 100)}%"
+
+
+def offered_scales(mode):
+    """Automatic and the scales the desktop supports on mode, which Mutter lists (only whole ones
+    without fractional scaling); SCALES when the backend takes any."""
+    if not mode.scales:
+        return SCALES
+
+    return (SCALES[0], *((percent_text(scale), scale) for scale in mode.scales))
+
+
+def scale_choices(mode, chosen):
+    """The scales offered on mode, and last the chosen scale when it is not one of them (virtual-monitor
+    --scale 1.3), so that the row shows it and picking any listed scale is a change; None is Automatic."""
+    offered = offered_scales(mode)
+    if any(value == chosen for _label, value in offered):
+        return offered
+
+    return (*offered, (percent_text(chosen), chosen))
+
+
+def choice_model(choices):
+    return Gtk.StringList.new([label for label, _value in choices])
+
+
 def combo_row(title, choices):
-    labels = [label for label, _value in choices]
-    return Adw.ComboRow(title=title, model=Gtk.StringList.new(labels))
+    return Adw.ComboRow(title=title, model=choice_model(choices), use_markup=False)
 
 
 def install_subtitle(output):
@@ -122,13 +176,47 @@ def install_subtitle(output):
     return f"On {output}. Asks for the administrator password."
 
 
-def failure_text(output):
-    """Why set-edid.sh failed: the last line it printed. A cancelled password prompt prints nothing."""
+def no_authentication_agent(status, output):
+    """Whether pkexec found no polkit authentication agent: "No authentication agent found", or
+    "Error creating textual authentication agent" when it tried one on a terminal there is none of."""
+    return status == 127 and "authentication agent" in output
+
+
+def failure_text(status, output, terminal_command):
+    """Why pkexec set-edid.sh or install-edid.sh failed: with no authentication agent, the
+    terminal_command that does the same; by pkexec's exit status when the password prompt was
+    dismissed or not authorized (it then prints its own error, of no use to the user); else the last
+    line the script printed."""
+    if no_authentication_agent(status, output):
+        return NO_AUTHENTICATION_AGENT.format(command=terminal_command)
+
+    if status in PKEXEC_FAILURES:
+        return PKEXEC_FAILURES[status]
+
     lines = output.strip().splitlines()
     if not lines:
-        return "Cancelled: the EDID did not change"
+        return f"Failed with exit status {status}: the EDID did not change"
 
     return f"Failed: {lines[-1]}"
+
+
+def install_terminal_command(texts):
+    """The command that installs the EDID of these modes from a terminal."""
+    return f"virtual-monitor --install-edid --modes '{' '.join(texts)}'"
+
+
+def rate_text(mode):
+    """The rate of a mode row; Mutter lists each mode of a monitor with a variable refresh rate (VRR)
+    twice, and the row of the copy says it."""
+    if not mode.variable_rate:
+        return f"{mode.refresh:.2f} Hz"
+
+    return f"{mode.refresh:.2f} Hz, variable rate (VRR)"
+
+
+def reboot_command():
+    """The first of REBOOT_COMMANDS that is installed, or None."""
+    return next((command for command in REBOOT_COMMANDS if shutil.which(command[0])), None)
 
 
 def install_label(installed):
@@ -142,12 +230,12 @@ class Window(Adw.ApplicationWindow):
     def __init__(self, application):
         super().__init__(application=application, title="Virtual monitor", default_width=520, default_height=840)
         self.backend = displays.detect()
-        self.connector = None
-        if self.backend:
-            self.connector = displays.pick_connector(self.backend)
-
         self.mode_rows = []
         self.pending = None
+        self.waiting_size = None
+        # set-edid.sh or install-edid.sh runs as root: one at a time
+        self.running_script = False
+        self.scales = SCALES
         self.syncing = False
 
         # Day to day the window only switches resolutions; the EDID, set once, lives on its own page
@@ -168,14 +256,40 @@ class Window(Adw.ApplicationWindow):
         self.toasts = Adw.ToastOverlay()
         self.toasts.set_child(self.navigation)
         self.set_content(self.toasts)
+        self.connect("close-request", self.on_close_request)
+        self.connector = self.pick_connector()
         self.refresh()
+
+    def pick_connector(self):
+        """The output the window switches; None without a backend, and after a dialog when the display
+        tool fails, so the window still opens."""
+        if not self.backend:
+            return None
+
+        try:
+            return displays.pick_connector(self.backend)
+        except Exception as error:  # a display tool or DBus failed, as gnome-shell restarting
+            self.report(f"Failed: {error}")
+
+    def on_close_request(self, _window):
+        """Runs only with no dialog open: libadwaita's dialog host handles close-request first, and while
+        a dialog is open, closing the window closes that dialog instead and the window stays. So closing
+        while Keep is asked answers Go back, its close response, which goes back to the previous mode.
+        Closing ends the app, and with it the pipe the running script prints to: the script would
+        die at its next line, under set -e, before the boot image or grub.cfg is rebuilt. While one
+        runs the window stays (True), and says why; otherwise it closes (False)."""
+        if not self.running_script:
+            return False
+
+        self.report(WAIT_TO_CLOSE)
+        return True
 
     def build_status(self):
         group = Adw.PreferencesGroup(title="Status")
-        self.display_row = Adw.ActionRow(title="Display")
+        self.display_row = Adw.ActionRow(title="Display", use_markup=False)
         group.add(self.display_row)
 
-        self.edid_row = Adw.ActionRow(title="Virtual EDID")
+        self.edid_row = Adw.ActionRow(title="Virtual EDID", use_markup=False)
         self.edid_row.set_activatable(True)
         self.edid_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
         self.edid_row.connect("activated", self.on_edid_row)
@@ -212,12 +326,12 @@ class Window(Adw.ApplicationWindow):
         self.modes_entry.set_text(" ".join(edid.DEFAULT_MODES))
         group.add(self.modes_entry)
 
-        self.timings_row = Adw.ActionRow(title="Timings")
+        self.timings_row = Adw.ActionRow(title="Timings", use_markup=False)
         self.timings_row.add_css_class("property")
         group.add(self.timings_row)
 
         self.output = edid_setup.target_output()
-        install = Adw.ActionRow(title="Generate and install EDID", subtitle=install_subtitle(self.output))
+        install = Adw.ActionRow(title="Generate and install EDID", subtitle=install_subtitle(self.output), use_markup=False)
         self.install_button = Gtk.Button(valign=Gtk.Align.CENTER)
         self.install_button.add_css_class("suggested-action")
         self.install_button.connect("clicked", self.on_install)
@@ -233,10 +347,27 @@ class Window(Adw.ApplicationWindow):
         self.timings_row.set_subtitle(timings_text(texts))
         installed = edid.is_installed(texts)
         self.install_button.set_label(install_label(installed))
-        self.install_button.set_sensitive(not installed)
+        self.install_button.set_sensitive(not installed and not self.running_script)
 
     def toast(self, text):
-        self.toasts.add_toast(Adw.Toast(title=text))
+        """Confirms a switch in a toast, as text is. libadwaita 1.5 shows a toast's title on one line, cut
+        with an ellipsis, so a toast only takes a short confirmation; report() shows the rest.
+        libadwaita reads titles and subtitles as Pango markup unless told not to, and a typed size or an
+        error message with & or < is not valid markup, which shows blank; so toasts and every row that
+        shows changing text set use_markup off (Toast has it since libadwaita 1.4, rows since 1.1; the
+        window needs ADWAITA_MINOR_VERSION)."""
+        self.toasts.add_toast(Adw.Toast(title=text, use_markup=False))
+
+    def report(self, text):
+        """Shows a failure, or what the user has to do, in a dialog until it is read: its body wraps,
+        where a toast would cut the end of a long message, often the part to act on (the terminal
+        command, the --install-edid hint). The body is plain text (body-use-markup is off by default)."""
+        self.show_message(Adw.AlertDialog(body=text))
+
+    def show_message(self, dialog):
+        """Presents dialog with only OK."""
+        dialog.add_response("close", "OK")
+        dialog.present(self)
 
     def refresh(self):
         self.display_row.set_subtitle(self.display_text())
@@ -247,15 +378,46 @@ class Window(Adw.ApplicationWindow):
 
         self.mode_rows = []
         self.current = None
+        self.add_mode_rows()
 
-        if self.connector:
-            self.add_mode_rows()
-
-        self.size_entry.set_sensitive(self.connector is not None)
+        self.update_size_entry()
         self.sync_current()
 
+    def update_size_entry(self):
+        """The Other size entry needs an output, and stays off while set-edid.sh or install-edid.sh runs."""
+        self.size_entry.set_sensitive(self.connector is not None and not self.running_script)
+
+    def update_script_buttons(self):
+        """Install and Other size, which start a root script, stay off while one runs."""
+        self.update_install_button()
+        self.update_size_entry()
+
+    def run_script(self, command, done):
+        """Runs set-edid.sh or install-edid.sh and then done(status, output); the EDID file the
+        command took goes once it ends, since the script copies it."""
+        self.running_script = True
+        self.update_script_buttons()
+        run_async(command, functools.partial(self.after_script, done))
+
+    def after_script(self, done, status, output):
+        self.running_script = False
+        edid_setup.remove_edids()
+        self.update_script_buttons()
+        done(status, output)
+
+    def listed_modes(self):
+        """The modes of the output; [] without one, or after a dialog when the display tool fails."""
+        if not self.connector:
+            return []
+
+        try:
+            return self.backend.modes(self.connector)
+        except Exception as error:  # a display tool or DBus failed, as gnome-shell restarting
+            self.report(f"Failed: {error}")
+            return []
+
     def add_mode_rows(self):
-        for mode in self.backend.modes(self.connector):
+        for mode in self.listed_modes():
             row = self.mode_row(mode)
             self.modes_group.add(row)
             self.mode_rows.append(row)
@@ -266,18 +428,22 @@ class Window(Adw.ApplicationWindow):
             self.current = mode
 
     def sync_current(self):
-        """Shows the scale of the current mode, without applying it again."""
+        """Shows the scale of the current mode, without applying it again: the one the desktop takes,
+        which may support only some (Mutter), and the scales it offers on that mode."""
         self.scale_row.set_sensitive(self.current is not None)
         if self.current is None:
             self.scale_row.set_subtitle("no current mode")
             return
 
         settings = choice.size_settings(self.current.width, self.current.height)
-        change = choice.change_for(self.backend, self.connector, self.current.id)
+        scale = self.current.supported_scale(choice.saved_scale(settings, self.current.width, self.current.height))
+        chosen = choice.supported_choice(self.current, choice.chosen_scale(settings))
+        self.scales = scale_choices(self.current, chosen)
         self.syncing = True
-        self.scale_row.set_selected(choice_index(SCALES, settings.get("scale")))
+        self.scale_row.set_model(choice_model(self.scales))
+        self.scale_row.set_selected(choice_index(self.scales, chosen))
         self.syncing = False
-        self.scale_row.set_subtitle(f"{change.scale * 100:g}% at {self.current.width}×{self.current.height}")
+        self.scale_row.set_subtitle(f"{percent_text(scale)} at {self.current.width}×{self.current.height}")
 
     def display_text(self):
         if not self.backend:
@@ -286,7 +452,7 @@ class Window(Adw.ApplicationWindow):
         return f"{self.backend.name} · {self.connector or 'no monitor found'}"
 
     def mode_row(self, mode):
-        row = Adw.ActionRow(title=f"{mode.width}×{mode.height}", subtitle=f"{mode.refresh:.2f} Hz")
+        row = Adw.ActionRow(title=f"{mode.width}×{mode.height}", subtitle=rate_text(mode), use_markup=False)
         row.set_activatable(True)
 
         if mode.preferred:
@@ -300,40 +466,49 @@ class Window(Adw.ApplicationWindow):
         row.connect("activated", self.on_mode, mode)
         return row
 
-    def apply(self, mode_id, persistent):
-        """Applies mode_id; on failure shows a toast and returns False."""
+    def apply(self, mode):
+        """Applies mode; on failure says why and returns False."""
         try:
-            choice.apply_mode(self.backend, self.connector, mode_id, persistent)
+            choice.apply_mode(self.backend, self.connector, mode, False)
         except Exception as error:  # a display tool or DBus refused the mode
-            self.toast(f"Failed: {error}")
+            self.report(f"Failed: {error}")
             return False
 
-        GLib.timeout_add(600, self.refresh_once)
+        GLib.timeout_add(REFRESH_DELAY_MILLISECONDS, self.refresh_once)
         return True
 
     def on_mode(self, _row, mode):
-        self.switch_to(mode, self.current)
+        """The row's mode found again: a new EDID set from elsewhere may have changed the list, and
+        KScreen numbers its modes by position."""
+        listed = self.listed_again(mode)
+        if listed is None:
+            return
+
+        self.switch_to(listed, self.mode_on_screen())
 
     def switch_to(self, mode, previous):
-        """Applies mode and, coming from another mode, asks to keep it."""
-        if not self.apply(mode.id, False):
+        """Applies mode and, coming from another mode, asks to keep it. A size still waiting to be
+        listed no longer switches: this switch comes after it."""
+        self.waiting_size = None
+        if not self.apply(mode):
             return
 
         self.toast(f"{mode.width}×{mode.height} applied")
-        if previous is None or previous.id == mode.id:
-            self.keep(mode.id)
+        if previous is None or previous.identity == mode.identity:
+            self.keep(mode)
             return
 
-        self.ask_to_keep(mode.id, previous.id)
+        self.ask_to_keep(mode, previous)
 
-    def ask_to_keep(self, mode_id, previous_id):
+    def ask_to_keep(self, mode, previous):
+        self.close_pending()
         dialog = Adw.AlertDialog(heading="Keep this resolution?", body=countdown_text(REVERT_SECONDS))
         dialog.add_response("revert", "Go back")
         dialog.add_response("keep", "Keep")
         dialog.set_response_appearance("keep", Adw.ResponseAppearance.SUGGESTED)
         dialog.set_close_response("revert")
 
-        self.pending = PendingMode(dialog, mode_id, previous_id)
+        self.pending = PendingMode(dialog, mode, previous)
         dialog.connect("response", self.on_keep_response, self.pending)
         GLib.timeout_add_seconds(1, self.count_down, self.pending)
         dialog.present(self)
@@ -344,7 +519,7 @@ class Window(Adw.ApplicationWindow):
 
         self.pending = None
         if response == "keep":
-            self.keep(pending.mode_id)
+            self.keep(pending.mode)
             return
 
         self.go_back(pending)
@@ -358,41 +533,99 @@ class Window(Adw.ApplicationWindow):
             pending.dialog.set_body(countdown_text(pending.remaining))
             return GLib.SOURCE_CONTINUE
 
-        self.pending = None
-        pending.dialog.force_close()
+        self.close_pending()
         self.go_back(pending)
         return GLib.SOURCE_REMOVE
 
-    def keep(self, mode_id):
+    def close_pending(self):
+        """Closes the dialog of the switch waiting for Keep, if any, which then no longer answers."""
+        pending = self.pending
+        if pending is None:
+            return
+
+        self.pending = None
+        pending.dialog.force_close()
+
+    def keep(self, mode):
         """With Remember choice on, makes the mode last past the next login."""
         if not self.remember.get_active():
             return
 
         try:
-            choice.commit(self.backend, self.connector, mode_id)
-        except Exception as error:  # the desktop or mode.json refused to keep the mode
-            self.toast(f"Failed: {error}")
+            choice.remember_choice(self.backend, self.connector, mode)
+        except Exception as error:  # mode.json or the autostart entry cannot be written, or the display tool failed
+            self.report(f"Failed: {error}")
 
     def go_back(self, pending):
-        if self.apply(pending.previous_id, False):
-            self.toast("Previous resolution restored")
+        target = self.going_back_to(pending.previous, pending.mode)
+        if target is None:
+            return
+
+        if self.apply(target):
+            self.toast(f"Went back to {target.width}×{target.height} at {target.refresh:.2f} Hz")
+
+    def going_back_to(self, previous, reverted):
+        """The mode to go back to, or None after a dialog: previous, or after Other size, whose new EDID
+        may not have it, the mode of its size with the closest rate, else the default of the EDID, else
+        its first mode. Never the reverted mode: the default of a new EDID is its new size."""
+        try:
+            modes = self.backend.modes(self.connector)
+        except Exception as error:  # a display tool or DBus failed, as gnome-shell restarting
+            self.report(f"Failed: {error}")
+            return None
+
+        others = [mode for mode in modes if mode.identity != reverted.identity]
+        same_size = displays.nearest_rate(others, previous.identity)
+        defaults_first = sorted(others, key=lambda mode: not mode.preferred)
+        target = same_size or next(iter(defaults_first), None)
+        if target is None:
+            self.report(f"{previous.width}×{previous.height} is no longer listed; pick a mode")
+
+        return target
+
+    def listed_again(self, mode):
+        """The mode of a row as the output lists it now, or None after a dialog, and after listing the
+        modes again when it is gone. A new EDID set from elsewhere may no longer have it, or KScreen
+        may list it under another id; and kscreen-doctor ends with status 0 on a mode it does not know."""
+        try:
+            listed = self.backend.find_listed(self.connector, mode.identity)
+        except Exception as error:  # a display tool or DBus failed, as gnome-shell restarting
+            self.report(f"Failed: {error}")
+            return None
+
+        if listed is None:
+            self.report(f"{mode.width}×{mode.height} at {mode.refresh:.2f} Hz is no longer listed; pick a mode")
+            self.refresh()
+
+        return listed
 
     def on_scale(self, row, _property_specification):
-        self.save_current_setting("scale", SCALES[row.get_selected()][1])
+        """A scale picked by the user; sync_current also changes the selection, and the model."""
+        if self.syncing:
+            return
 
-    def save_current_setting(self, name, value):
-        """Saves a setting of the current mode size and applies the mode again with it."""
-        if self.syncing or self.current is None:
+        self.apply_scale(self.scales[row.get_selected()][1])
+
+    def apply_scale(self, scale):
+        """Applies the current mode again with scale, saved for its size; on failure the row shows the
+        scale the size keeps."""
+        if self.current is None:
             return
 
         current = self.mode_on_screen()
-        choice.save_setting(current.width, current.height, name, value)
-        if self.apply(current.id, False):
-            self.keep(current.id)
+        try:
+            choice.apply_with_scale(self.backend, self.connector, current, scale, False)
+        except Exception as error:  # settings.json cannot be written, or the display refused the scale
+            self.report(f"Failed: {error}")
+            self.sync_current()
+            return
+
+        GLib.timeout_add(REFRESH_DELAY_MILLISECONDS, self.refresh_once)
+        self.keep(current)
 
     def mode_on_screen(self):
         """The current mode read again: the remote desktop client may have switched it since the last refresh."""
-        for mode in self.backend.modes(self.connector):
+        for mode in self.listed_modes():
             if mode.current:
                 return mode
 
@@ -407,44 +640,66 @@ class Window(Adw.ApplicationWindow):
         try:
             timing = edid.parse_mode(text)
         except edid.EdidError as error:
-            self.toast(f"Invalid size: {error}")
+            self.report(f"Invalid size: {error}")
             return
 
         try:
             modes = self.backend.modes(self.connector)
-        except displays.DisplayError as error:
-            self.toast(f"Failed: {error}")
+        except Exception as error:  # a display tool or DBus failed
+            self.report(f"Failed: {error}")
             return
 
         mode = edid_setup.listed_mode(modes, text, timing)
         if mode is not None:
-            self.switch_to(mode, self.current)
+            self.switch_to(mode, self.mode_on_screen())
             return
 
-        self.set_size(text, timing)
+        self.set_size(text, timing, edid_setup.listing(modes))
 
-    def set_size(self, text, timing):
-        """Gives the virtual monitor an EDID with the size in text, then waits for the desktop to list it."""
-        command = edid_setup.size_command(text, timing, ["pkexec"])
-        if command is None:
-            self.toast(edid_setup.NOT_INSTALLED)
+    def set_size(self, text, timing, before):
+        """Gives the virtual monitor an EDID with the size in text, then waits for the desktop to list
+        it; before is the listing of the output now, which the desktop may still show for a moment."""
+        try:
+            refusal = edid_setup.size_refusal(self.backend, self.connector, f"{timing.width}×{timing.height}")
+        except Exception as error:  # a display tool or DBus failed
+            self.report(f"Failed: {error}")
             return
 
-        pending = PendingSize(timing, self.current)
-        self.size_entry.set_sensitive(False)
-        run_async(command, functools.partial(self.after_size, pending))
+        if refusal:
+            self.report(refusal)
+            return
 
-    def after_size(self, pending, succeeded, output):
-        self.size_entry.set_sensitive(True)
-        if not succeeded:
-            self.toast(failure_text(output))
+        try:
+            command = edid_setup.size_command(text, timing, ["pkexec"])
+        except OSError as error:
+            self.report(edid_setup.WRITE_FAILED.format(error=error))
+            return
+
+        pending = PendingSize(text, timing, self.mode_on_screen(), before)
+        self.waiting_size = pending
+        self.run_script(command, functools.partial(self.after_size, pending))
+
+    def after_size(self, pending, status, output):
+        if status != 0:
+            self.report(failure_text(status, output, f"virtual-monitor --size {pending.text}"))
             return
 
         GLib.timeout_add(edid_setup.WAIT_MILLISECONDS, functools.partial(self.wait_for_size, pending))
 
     def wait_for_size(self, pending):
-        """Checks again until the desktop lists the size, then switches to it."""
-        mode = edid_setup.size_mode(edid_setup.listed_modes(self.backend, self.connector), pending.timing)
+        """Checks again until the desktop lists the size, then switches to it; stops when the user
+        switched to another mode or size meanwhile, and after a dialog when the desktop fails other
+        than by the output being away (Mutter's DBus, as gnome-shell restarting)."""
+        if pending is not self.waiting_size:
+            return GLib.SOURCE_REMOVE
+
+        try:
+            modes = edid_setup.listed_modes(self.backend, self.connector)
+        except Exception as error:  # an exception left in a GLib callback would stop the wait silently
+            self.report(f"Failed: {error}")
+            return GLib.SOURCE_REMOVE
+
+        mode = edid_setup.new_size_mode(modes, pending.timing, pending.before, pending.remaining == 1)
         if mode is not None:
             self.switch_to(mode, pending.previous)
             return GLib.SOURCE_REMOVE
@@ -453,42 +708,60 @@ class Window(Adw.ApplicationWindow):
         if pending.remaining > 0:
             return GLib.SOURCE_CONTINUE
 
-        self.toast(f"The desktop does not list {pending.timing.width}×{pending.timing.height}")
+        self.report(f"The desktop does not list {pending.timing.width}×{pending.timing.height}")
         self.refresh()
         return GLib.SOURCE_REMOVE
 
     def on_install(self, _button):
         if self.output is None:
-            self.toast(NO_FREE_OUTPUT)
+            self.report(NO_FREE_OUTPUT)
             return
 
+        texts = self.modes_entry.get_text().split()
         try:
-            path = edid_setup.write_edid(self.modes_entry.get_text().split())
+            path = edid_setup.write_edid(texts)
         except edid.EdidError as error:
-            self.toast(f"Invalid EDID: {error}")
+            self.report(f"Invalid EDID: {error}")
+            return
+        except OSError as error:
+            self.report(edid_setup.WRITE_FAILED.format(error=error))
             return
 
-        self.install_button.set_sensitive(False)
-        run_async(edid_setup.install_command(path, self.output, ["pkexec"]), self.after_install)
+        command = edid_setup.install_command(path, self.output, ["pkexec"])
+        self.run_script(command, functools.partial(self.after_install, install_terminal_command(texts)))
 
-    def after_install(self, succeeded, _text):
-        self.update_install_button()
-        if not succeeded:
-            self.toast("Install cancelled or failed")
+    def after_install(self, terminal_command, status, output):
+        if status != 0:
+            self.report(failure_text(status, output, terminal_command))
             return
 
-        dialog = Adw.AlertDialog(heading="EDID installed", body="Restart for it to take effect. Restart now?")
+        command = reboot_command()
+        if command is None:
+            self.show_message(Adw.AlertDialog(heading=INSTALLED, body=RESTART_YOURSELF))
+            return
+
+        self.ask_to_reboot(command)
+
+    def ask_to_reboot(self, command):
+        """Offers to restart with command, run without sudo: logind decides, and polkit may ask for a password."""
+        dialog = Adw.AlertDialog(heading=INSTALLED, body=RESTART_NOW)
         dialog.add_response("later", "Later")
         dialog.add_response("reboot", "Restart")
         dialog.set_response_appearance("reboot", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.connect("response", self.on_reboot_response)
+        dialog.connect("response", self.on_reboot_response, command)
         dialog.present(self)
 
-    def on_reboot_response(self, _dialog, response):
+    def on_reboot_response(self, _dialog, response, command):
         if response != "reboot":
             return
 
-        Gio.Subprocess.new(["systemctl", "reboot"], Gio.SubprocessFlags.NONE)
+        run_async(command, self.after_reboot)
+
+    def after_reboot(self, status, output):
+        if status == 0:
+            return
+
+        self.report(f"Could not restart ({output.strip()}); restart the computer yourself")
 
 
 class VirtualMonitorApplication(Adw.Application):
@@ -499,6 +772,12 @@ class VirtualMonitorApplication(Adw.Application):
         (self.props.active_window or Window(self)).present()
 
 
+# Adw.AlertDialog came in libadwaita 1.5; SwitchRow, ToolbarView and NavigationView in 1.4
+ADWAITA_MINOR_VERSION = 5
+OLD_ADWAITA = (
+    "The window needs libadwaita 1.{needed} or newer, and this system has 1.{found}. Update it, or use the "
+    "terminal options (virtual-monitor --help)."
+)
 NO_DISPLAY = (
     "No graphical session to open the window in. Log in to the desktop, or use the terminal options "
     "(virtual-monitor --help)."
@@ -506,6 +785,11 @@ NO_DISPLAY = (
 
 
 def run():
+    found = Adw.get_minor_version()
+    if found < ADWAITA_MINOR_VERSION:
+        print(OLD_ADWAITA.format(needed=ADWAITA_MINOR_VERSION, found=found), file=sys.stderr)
+        return 1
+
     if not Gtk.init_check():
         print(NO_DISPLAY, file=sys.stderr)
         return 1

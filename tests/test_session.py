@@ -71,6 +71,7 @@ class MissingVariablesTest(SessionTestCase):
             "DBUS_SESSION_BUS_ADDRESS": "unix:path=/elsewhere",
             "WAYLAND_DISPLAY": "wayland-9",
             "DISPLAY": ":5",
+            "XAUTHORITY": "/mine",
         }
 
         self.assertEqual(self.missing(environment), {})
@@ -81,13 +82,28 @@ class MissingVariablesTest(SessionTestCase):
 
         self.assertEqual(self.missing({"XAUTHORITY": "/mine"}), {"XDG_RUNTIME_DIR": str(self.runtime), "DISPLAY": ":0"})
 
-    def test_x11_session_uses_the_home_cookie_first(self):
+    def test_x11_session_prefers_the_display_manager_cookie_to_the_home_one(self):
+        """sshd writes ~/.Xauthority at every ssh -X login, maybe with only the forwarded displays."""
         self.make_socket(self.x11 / "X0")
         (self.home / ".Xauthority").write_text("cookie")
         (self.runtime / "gdm").mkdir()
         (self.runtime / "gdm/Xauthority").write_text("cookie")
 
+        self.assertEqual(self.missing()["XAUTHORITY"], str(self.runtime / "gdm/Xauthority"))
+
+    def test_x11_session_falls_back_to_the_home_cookie(self):
+        self.make_socket(self.x11 / "X0")
+        (self.home / ".Xauthority").write_text("cookie")
+
         self.assertEqual(self.missing()["XAUTHORITY"], str(self.home / ".Xauthority"))
+
+    def test_an_exported_local_display_gets_the_cookie(self):
+        (self.runtime / "xauth_KdRtZp").write_text("cookie")
+        self.assertEqual(self.missing({"DISPLAY": ":0"}), {"XDG_RUNTIME_DIR": str(self.runtime), "XAUTHORITY": str(self.runtime / "xauth_KdRtZp")})
+
+    def test_a_forwarded_display_keeps_its_own_cookie(self):
+        (self.runtime / "xauth_KdRtZp").write_text("cookie")
+        self.assertEqual(self.missing({"DISPLAY": "localhost:10.0"}), {"XDG_RUNTIME_DIR": str(self.runtime)})
 
     def test_display_manager_cookies(self):
         for name in ("gdm/Xauthority", "xauth_KdRtZp"):
@@ -176,10 +192,12 @@ class MissingVariablesTest(SessionTestCase):
         self.assertNotIn("WAYLAND_DISPLAY", missing)
         accepts_connection.assert_not_called()
 
-    def test_without_runtime_folder_finds_nothing(self):
+    def test_without_runtime_folder_still_finds_the_x11_session(self):
+        """Without logind (Void, Alpine, Devuan) there may be no /run/user/<uid>."""
         self.make_socket(self.x11 / "X0")
+        (self.home / ".Xauthority").write_text("cookie")
         missing = session.missing_variables({}, 2000, self.home, self.runtime_root, self.x11)
-        self.assertEqual(missing, {})
+        self.assertEqual(missing, {"DISPLAY": ":0", "XAUTHORITY": str(self.home / ".Xauthority")})
 
     def test_set_runtime_folder_is_used(self):
         other = self.base / "other"
@@ -215,14 +233,15 @@ class HelpersTest(unittest.TestCase):
 class AttachTest(SessionTestCase):
     def test_completes_the_environment(self):
         found = {"WAYLAND_DISPLAY": "wayland-0", "XDG_RUNTIME_DIR": "/run/user/1000"}
-        with mock.patch.dict("os.environ", {}, clear=True), mock.patch.object(
+        # With HOME set, Path.home() needs no passwd entry, which a container user may lack
+        with mock.patch.dict("os.environ", {"HOME": str(self.home)}, clear=True), mock.patch.object(
             session, "missing_variables", return_value=found
         ) as missing:
             session.attach()
             self.assertEqual(os.environ["WAYLAND_DISPLAY"], "wayland-0")
 
         environment, uid, home = missing.call_args.args
-        self.assertEqual((uid, home), (os.getuid(), Path.home()))
+        self.assertEqual((uid, home), (os.getuid(), self.home))
         self.assertIs(environment, os.environ)
 
     def test_without_a_session_leaves_the_environment(self):

@@ -8,7 +8,7 @@
 # Works on macOS (bash 3.2, BSD tools) and on Linux (bash 5, GNU).
 
 set -uo pipefail
-cd "$(dirname "$0")/.." || exit 1
+CDPATH= cd -- "$(dirname "$0")/.." > /dev/null || exit 1
 
 failures=0
 

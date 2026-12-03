@@ -20,7 +20,7 @@
 
 set -euo pipefail
 
-PROJECT_FOLDER="$(cd "$(dirname "$0")/../.." && pwd)"
+PROJECT_FOLDER="$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)"
 IMAGE="${1:?Usage: bash tests/boot/run.sh IMAGE [aarch64|x86_64]}"
 ARCHITECTURE="${2:-aarch64}"
 WORK_FOLDER="${WORK_FOLDER:-$HOME/Library/Caches/virtual-monitor-boot-tests/$(basename "$IMAGE")}"
@@ -131,7 +131,7 @@ USERDATA
 prepare() {
     rm -rf "$WORK_FOLDER"
     mkdir -p "$WORK_FOLDER/seed"
-    qemu-img create -q -f qcow2 -b "$(cd "$(dirname "$IMAGE")" && pwd)/$(basename "$IMAGE")" -F qcow2 "$WORK_FOLDER/disk.qcow2" 20G
+    qemu-img create -q -f qcow2 -b "$(CDPATH= cd -- "$(dirname "$IMAGE")" && pwd)/$(basename "$IMAGE")" -F qcow2 "$WORK_FOLDER/disk.qcow2" 20G
     COPYFILE_DISABLE=1 tar --no-xattrs -C "$PROJECT_FOLDER" -czf "$WORK_FOLDER/seed/project.tar.gz" scripts edid
     echo "instance-id: virtual-monitor-boot-test" > "$WORK_FOLDER/seed/meta-data"
     write_user_data > "$WORK_FOLDER/seed/user-data"

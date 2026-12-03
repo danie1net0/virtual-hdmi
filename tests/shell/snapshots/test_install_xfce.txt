@@ -9,8 +9,77 @@ Give the user: sudo bash scripts/install-xfce.sh <user>
 Give the user: sudo bash scripts/install-xfce.sh <user>
 == install-xfce.sh ghost (status 1)
 -- errors
-id: ghost: no such user
 User ghost does not exist.
+== install-xfce.sh -u (status 1)
+-- errors
+Invalid user name: -u (letters, digits, _, ., - and @, not starting with - or @).
+== install-xfce.sh -daniel (status 1)
+-- errors
+Invalid user name: -daniel (letters, digits, _, ., - and @, not starting with - or @).
+== install-xfce.sh @corp.example.com (status 1)
+-- errors
+Invalid user name: @corp.example.com (letters, digits, _, ., - and @, not starting with - or @).
+== install-xfce.sh Daniel; rm -rf / (status 1)
+-- errors
+Invalid user name: Daniel; rm -rf / (letters, digits, _, ., - and @, not starting with - or @).
+== install-xfce.sh bad user (status 1)
+-- errors
+Invalid user name: bad user (letters, digits, _, ., - and @, not starting with - or @).
+== install-xfce.sh 1000 (status 1)
+-- errors
+Invalid user name: 1000 (all digits, . and .. are no user names).
+== install-xfce.sh 0 (status 1)
+-- errors
+Invalid user name: 0 (all digits, . and .. are no user names).
+== install-xfce.sh . (status 1)
+-- errors
+Invalid user name: . (all digits, . and .. are no user names).
+== install-xfce.sh .. (status 1)
+-- errors
+Invalid user name: .. (all digits, . and .. are no user names).
+== install-xfce.sh (status 1)
+-- errors
+Invalid user name: 1000 (all digits, . and .. are no user names).
+== install-xfce.sh 1daniel (status 0)
+==> Installing XFCE, LightDM and the X server
+    polkit agent: polkit-gnome
+==> Auto-login of 1daniel in the XFCE session
+==> LightDM as the login manager
+
+Done. Reboot with: sudo reboot
+After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
+-- errors
+== install-xfce.sh .backup2 (status 0)
+==> Installing XFCE, LightDM and the X server
+    polkit agent: polkit-gnome
+==> Auto-login of .backup2 in the XFCE session
+==> LightDM as the login manager
+
+Done. Reboot with: sudo reboot
+After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
+-- errors
+== install-xfce.sh jdoe@corp.example.com (status 0)
+==> Installing XFCE, LightDM and the X server
+    polkit agent: polkit-gnome
+==> Auto-login of jdoe@corp.example.com in the XFCE session
+==> LightDM as the login manager
+
+Done. Reboot with: sudo reboot
+After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
+-- errors
+== install-xfce.sh first.last_name-2 (status 0)
+==> Installing XFCE, LightDM and the X server
+    polkit agent: polkit-gnome
+==> Auto-login of first.last_name-2 in the XFCE session
+==> LightDM as the login manager
+
+Done. Reboot with: sudo reboot
+After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
+-- errors
 == install-xfce.sh (status 0)
 ==> Installing XFCE, LightDM and the X server
     polkit agent: polkit-gnome
@@ -19,7 +88,7 @@ User ghost does not exist.
 
 Done. Reboot with: sudo reboot
 After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
-To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
 -- errors
 == install-xfce.sh maria (status 0)
 ==> Installing XFCE, LightDM and the X server
@@ -29,7 +98,48 @@ To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
 
 Done. Reboot with: sudo reboot
 After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
-To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
+-- errors
+== install-xfce.sh (status 1)
+-- errors
+Give the user: sudo bash scripts/install-xfce.sh <user>
+== install-xfce.sh (status 0)
+==> Installing XFCE, LightDM and the X server
+    polkit agent: polkit-gnome
+==> Auto-login of daniel in the XFCE session
+==> LightDM as the login manager
+
+Done. Reboot with: sudo reboot
+After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
+-- errors
+== install-xfce.sh (status 1)
+-- errors
+Give the user: sudo bash scripts/install-xfce.sh <user>
+== install-xfce.sh (status 1)
+-- errors
+Give the user: sudo bash scripts/install-xfce.sh <user>
+== install-xfce.sh (status 1)
+-- errors
+Give the user: sudo bash scripts/install-xfce.sh <user>
+== install-xfce.sh (status 1)
+-- errors
+Give the user: sudo bash scripts/install-xfce.sh <user>
+== install-xfce.sh (status 1)
+-- errors
+Give the user: sudo bash scripts/install-xfce.sh <user>
+== install-xfce.sh (status 1)
+-- errors
+Give the user: sudo bash scripts/install-xfce.sh <user>
+== install-xfce.sh (status 0)
+==> Installing XFCE, LightDM and the X server
+    polkit agent: polkit-gnome
+==> Auto-login of daniel in the XFCE session
+==> LightDM as the login manager
+
+Done. Reboot with: sudo reboot
+After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
 -- errors
 == install-xfce.sh (status 0)
 ==> Installing XFCE, LightDM and the X server
@@ -39,7 +149,47 @@ To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
 
 Done. Reboot with: sudo reboot
 After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
-To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
+-- errors
+== install-xfce.sh (status 0)
+==> Installing XFCE, LightDM and the X server
+    polkit agent: polkit-gnome
+==> Auto-login of daniel in the XFCE session
+==> LightDM as the login manager
+
+Done. Reboot with: sudo reboot
+After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
+-- errors
+== install-xfce.sh (status 0)
+==> Installing XFCE, LightDM and the X server
+    polkit agent: polkit-gnome
+==> Auto-login of daniel in the XFCE session
+==> LightDM as the login manager
+
+Done. Reboot with: sudo reboot
+After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
+-- errors
+== install-xfce.sh (status 0)
+==> Installing XFCE, LightDM and the X server
+    polkit agent: polkit-gnome
+==> Auto-login of debian in the XFCE session
+==> LightDM as the login manager
+
+Done. Reboot with: sudo reboot
+After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
+-- errors
+== install-xfce.sh (status 0)
+==> Installing XFCE, LightDM and the X server
+    polkit agent: polkit-gnome
+==> Auto-login of ubuntu in the XFCE session
+==> LightDM as the login manager
+
+Done. Reboot with: sudo reboot
+After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
 -- errors
 == install-xfce.sh daniel (status 0)
 ==> Installing XFCE, LightDM and the X server
@@ -49,7 +199,7 @@ To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
 
 Done. Reboot with: sudo reboot
 After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
-To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
 -- errors
 == install-xfce.sh daniel (status 0)
 ==> Installing XFCE, LightDM and the X server
@@ -58,7 +208,7 @@ To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
 
 Done. Reboot with: sudo reboot
 After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
-To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
 -- errors
     Warning: no polkit agent available; the Install EDID button will not ask for the password.
 == install-xfce.sh daniel (status 100)
@@ -72,7 +222,7 @@ To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
 
 Done. Reboot with: sudo reboot
 After boot: python3 virtual-monitor.py --list    (should show X11 (xrandr))
-To go back to GNOME: sudo systemctl enable gdm3.service && sudo reboot
+To go back to GNOME: sudo dpkg-reconfigure gdm3 (pick gdm3) && sudo reboot
 -- errors
 == install-xfce.sh (status 1)
 -- errors

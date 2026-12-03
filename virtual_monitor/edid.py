@@ -10,7 +10,8 @@ works on any machine.
 Usage:
   python3 -m virtual_monitor.edid output.bin 3440x1440@312:60 2560x1080@216:60 ...
     each mode is WIDTHxHEIGHT[@CLOCK_MHZ][:TARGET_HZ] (TARGET_HZ defaults to 60); without
-    CLOCK_MHZ it takes the safe clock that gets closest to TARGET_HZ
+    CLOCK_MHZ it takes the safe clock that gets closest to TARGET_HZ. Each side goes from 64 to 4095
+    pixels, and the clock from 25 to 340 MHz, the HDMI 1.4 range
   python3 -m virtual_monitor.edid output.bin 2360x1640 1920x1200:50
   python3 -m virtual_monitor.edid output.bin 3440x1440@312 --vic 16 --vic 4
     adds standard CEA modes by VIC number
@@ -18,6 +19,7 @@ Usage:
 
 import argparse
 import math
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,9 +31,33 @@ VERTICAL_FRONT_PORCH, VERTICAL_SYNC_WIDTH, MINIMUM_VERTICAL_BLANKING = 3, 10, 23
 # Physical size of a 34" ultrawide in mm
 WIDTH_MM, HEIGHT_MM = 800, 335
 
-# Timing descriptor limits: 12 bits per measure, clock in 16 bits of 10 kHz
+# Timing descriptor limits: 12 bits per measure, and the kernel's drm_mode_detailed() skips a mode
+# under 64 pixels; the clock is stored in steps of 10 kHz
+MINIMUM_PIXELS = 64
 MAXIMUM_PIXELS = 4095
-MAXIMUM_CLOCK_KHZ = 0xFFFF * 10
+CLOCK_STEP_KHZ = 10
+SIZE_TOO_SMALL = "Resolution under {minimum} pixels, the smallest the kernel reads: {width}x{height}"
+
+# The clocks a mode may take: HDMI's lowest TMDS clock (i915 drops a mode under it as MODE_CLOCK_LOW),
+# and the highest one the HDMI Vendor Specific Data Block can announce (beyond it, a driver such as
+# i915 drops the mode)
+MINIMUM_CLOCK_KHZ = 25000
+MAXIMUM_CLOCK_KHZ = 340000
+CLOCK_TOO_LOW = "Clock below {minimum:g} MHz, the lowest HDMI clock: {clock:g}"
+CLOCK_TOO_HIGH = "Clock above {maximum:g} MHz, the highest HDMI 1.4 clock: {clock:g}"
+
+# A mode in ASCII digits, WIDTHxHEIGHT[@CLOCK_MHZ][:TARGET_HZ], with a decimal fraction allowed in the
+# clock and the rate. int() and float() alone would also take spaces, underscores, signs, exponents and
+# other scripts' digits ("2880 x1800", "2_880x1_800", "1920x1080: 60", "@1e2"), which a suggested
+# "virtual-monitor --size" command could not pass on. A side has at most 9 digits: int() refuses one of
+# thousands, and 9 still give a typo the range error
+MODE_PATTERN = re.compile(r"([0-9]{1,9})[xX]([0-9]{1,9})(?:@([0-9]+(?:\.[0-9]+)?))?(?::([0-9]+(?:\.[0-9]+)?))?")
+
+# The HDMI Vendor Specific Data Block announces the highest TMDS clock in steps of 5 MHz: the fastest
+# mode's, but no lower than the 165 MHz every HDMI sink takes, so a VIC up to 1080p60 (148.5 MHz)
+# stays usable when every mode is slower
+TMDS_STEP_KHZ = 5000
+MINIMUM_TMDS_KHZ = 165000
 
 # Clocks every HDMI transmitter generates exactly, the RK3566 PLL included; a mode without a clock
 # gets one of these
@@ -43,7 +69,14 @@ DEFAULT_VICS = (16, 4)  # 1080p60 and 720p60
 DEFAULT_NAME = "Virtual UW"
 
 # Where scripts/install-edid.sh copies the EDID
-INSTALLED = Path("/usr/lib/firmware/edid/virtual-monitor.bin")
+INSTALLED = Path("/lib/firmware/edid/virtual-monitor.bin")
+
+# Bytes 8 to 11 of every EDID made here, whatever its modes or name: manufacturer "VHD" (three letters
+# of 5 bits, A is 1) and product 1. They tell the virtual monitor's output where a driver names it
+# otherwise than the kernel, as X11 drivers do (HDMI-A-0 or HDMI1 for the kernel's HDMI-A-1)
+MANUFACTURER = "VHD"
+IDENTITY = (0x5904).to_bytes(2, "big") + (1).to_bytes(2, "little")
+IDENTITY_OFFSET = 8
 
 
 class EdidError(ValueError):
@@ -70,17 +103,36 @@ def _positive(value: float) -> bool:
     return math.isfinite(value) and value > 0
 
 
-def build_timing(width: int, height: int, clock_mhz: float, target_hz: float = 60.0) -> Timing:
-    """Picks the horizontal and vertical totals to get close to target_hz with the fixed clock."""
-    if not (0 < width <= MAXIMUM_PIXELS and 0 < height <= MAXIMUM_PIXELS):
+def check_size_and_rate(width: int, height: int, target_hz: float) -> None:
+    if min(width, height) < MINIMUM_PIXELS:
+        raise EdidError(SIZE_TOO_SMALL.format(minimum=MINIMUM_PIXELS, width=width, height=height))
+
+    if max(width, height) > MAXIMUM_PIXELS:
         raise EdidError(f"Resolution beyond the {MAXIMUM_PIXELS} pixel limit: {width}x{height}")
 
-    if not (_positive(clock_mhz) and _positive(target_hz)):
-        raise EdidError(f"Clock and rate must be positive: {clock_mhz} MHz, {target_hz} Hz")
+    if not _positive(target_hz):
+        raise EdidError(f"Rate must be positive: {target_hz} Hz")
 
-    clock_khz = round(clock_mhz * 1000)
+
+def clock_in_khz(clock_mhz: float) -> int:
+    """The clock in kHz, rounded to the 10 kHz the descriptor stores."""
+    if not _positive(clock_mhz):
+        raise EdidError(f"Clock must be positive: {clock_mhz} MHz")
+
+    clock_khz = round(clock_mhz * 1000 / CLOCK_STEP_KHZ) * CLOCK_STEP_KHZ
+    if clock_khz < MINIMUM_CLOCK_KHZ:
+        raise EdidError(CLOCK_TOO_LOW.format(minimum=MINIMUM_CLOCK_KHZ / 1000, clock=clock_mhz))
+
     if clock_khz > MAXIMUM_CLOCK_KHZ:
-        raise EdidError(f"Clock above {MAXIMUM_CLOCK_KHZ / 1000:g} MHz: {clock_mhz:g}")
+        raise EdidError(CLOCK_TOO_HIGH.format(maximum=MAXIMUM_CLOCK_KHZ / 1000, clock=clock_mhz))
+
+    return clock_khz
+
+
+def build_timing(width: int, height: int, clock_mhz: float, target_hz: float = 60.0) -> Timing:
+    """Picks the horizontal and vertical totals to get close to target_hz with the fixed clock."""
+    check_size_and_rate(width, height, target_hz)
+    clock_khz = clock_in_khz(clock_mhz)
 
     clock_hz = clock_khz * 1000
     horizontal_total = width + MINIMUM_HORIZONTAL_BLANKING
@@ -99,6 +151,8 @@ def best_safe_timing(width: int, height: int, target_hz: float) -> Timing:
 
     Rates within 0.1 Hz count as a tie, won by the lowest clock: less blanking and HDMI bandwidth.
     """
+    check_size_and_rate(width, height, target_hz)
+
     timings = []
     for clock_mhz in SAFE_CLOCKS_MHZ:
         timings.extend(_fitting_timing(width, height, clock_mhz, target_hz))
@@ -126,23 +180,16 @@ def parse_mode(text: str) -> Timing:
 
     Without a clock, the mode takes the safe clock that gets closest to the rate.
     """
-    mode, _separator, rate_text = text.partition(":")
-    size, at_sign, clock = mode.partition("@")
-    try:
-        width, height = (int(number) for number in size.lower().split("x"))
-        target_hz = float(rate_text or 60)
-    except ValueError:
-        raise _invalid_mode(text) from None
+    match = MODE_PATTERN.fullmatch(text)
+    if match is None:
+        raise _invalid_mode(text)
 
-    if not at_sign:
-        return best_safe_timing(width, height, target_hz)
+    width, height, clock, rate = match.groups()
+    target_hz = float(rate or 60)
+    if clock is None:
+        return best_safe_timing(int(width), int(height), target_hz)
 
-    try:
-        clock_mhz = float(clock)
-    except ValueError:
-        raise _invalid_mode(text) from None
-
-    return build_timing(width, height, clock_mhz, target_hz)
+    return build_timing(int(width), int(height), float(clock), target_hz)
 
 
 def detailed_timing(timing: Timing) -> bytes:
@@ -184,8 +231,7 @@ def checksum(block: bytearray) -> None:
 def base_block(descriptors: list[bytes]) -> bytearray:
     block = bytearray(128)
     block[0:8] = b"\x00\xff\xff\xff\xff\xff\xff\x00"
-    block[8:10] = (0x5904).to_bytes(2, "big")  # manufacturer "VHD"
-    block[10:12] = (1).to_bytes(2, "little")  # product
+    block[IDENTITY_OFFSET : IDENTITY_OFFSET + len(IDENTITY)] = IDENTITY
     block[16], block[17] = 1, 2024 - 1990  # week, year
     block[18], block[19] = 1, 3  # EDID 1.3
     block[20] = 0x80  # digital input
@@ -203,7 +249,15 @@ def base_block(descriptors: list[bytes]) -> bytearray:
     return block
 
 
-def cta_block(vics: list[int], dtds: list[bytes]) -> bytearray:
+def maximum_tmds_field(clock_khz: int) -> int:
+    """The Max_TMDS_Clock byte of the HDMI Vendor Specific Data Block for the fastest mode's clock:
+    that clock in steps of 5 MHz, rounded up, and no lower than MINIMUM_TMDS_KHZ."""
+    return math.ceil(max(clock_khz, MINIMUM_TMDS_KHZ) / TMDS_STEP_KHZ)
+
+
+def cta_block(vics: list[int], dtds: list[bytes], highest_clock_khz: int) -> bytearray:
+    """The CTA-861 extension, whose HDMI block announces highest_clock_khz, the fastest mode's clock:
+    a driver such as i915 drops every mode faster than the clock it announces."""
     if len(vics) > 31 or not all(1 <= vic <= 127 for vic in vics):
         raise EdidError("Provide up to 31 VICs, each from 1 to 127")
 
@@ -211,8 +265,8 @@ def cta_block(vics: list[int], dtds: list[bytes]) -> bytearray:
     if vics:
         data += bytes([0x40 | len(vics)]) + bytes(vics)
 
-    # HDMI Vendor Specific Data Block: address 1.0.0.0, maximum TMDS clock 340 MHz (68 steps of 5 MHz)
-    data += bytes([0x67, 0x03, 0x0C, 0x00, 0x10, 0x00, 0x00, 68])
+    # HDMI Vendor Specific Data Block: address 1.0.0.0, then the maximum TMDS clock
+    data += bytes([0x67, 0x03, 0x0C, 0x00, 0x10, 0x00, 0x00, maximum_tmds_field(highest_clock_khz)])
 
     block = bytearray(128)
     block[0], block[1] = 0x02, 0x03
@@ -238,13 +292,19 @@ def build_edid(timings: list[Timing], vics: list[int], name: str = DEFAULT_NAME)
 
     dtds = [detailed_timing(timing) for timing in timings]
     base = dtds[:3] + [name_descriptor(name)]
-    return bytes(base_block(base) + cta_block(list(vics), dtds[3:]))
+    highest_clock_khz = max(timing.clock_khz for timing in timings)
+    return bytes(base_block(base) + cta_block(list(vics), dtds[3:], highest_clock_khz))
 
 
 def generate(texts: list[str], vics=DEFAULT_VICS, name: str = DEFAULT_NAME) -> tuple[list[Timing], bytes]:
     """Mode strings to (timings, EDID). Raises EdidError if something does not fit."""
     timings = [parse_mode(text) for text in texts]
     return timings, build_edid(timings, vics, name)
+
+
+def is_virtual_monitor(data: bytes) -> bool:
+    """Whether an EDID was made here, and so is the virtual monitor's."""
+    return data[IDENTITY_OFFSET : IDENTITY_OFFSET + len(IDENTITY)] == IDENTITY
 
 
 def is_installed(texts: list[str]) -> bool:

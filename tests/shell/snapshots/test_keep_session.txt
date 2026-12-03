@@ -5,6 +5,39 @@ Auto-login not configured in GDM; nothing to do.
 Auto-login not configured in GDM; nothing to do.
 -- errors
 == keep-session.sh (status 0)
+Auto-login not configured in GDM; nothing to do.
+-- errors
+== keep-session.sh (status 0)
+Auto-login not configured in GDM; nothing to do.
+-- errors
+== keep-session.sh (status 0)
+Auto-login not configured in GDM; nothing to do.
+-- errors
+== keep-session.sh (status 0)
+Auto-login not configured in GDM; nothing to do.
+-- errors
+== keep-session.sh (status 0)
+Auto-login not configured in GDM; nothing to do.
+-- errors
+== keep-session.sh (status 0)
+Auto-login not configured in GDM; nothing to do.
+-- errors
+== keep-session.sh (status 0)
+Auto-login not configured in GDM; nothing to do.
+-- errors
+== keep-session.sh (status 0)
+Login screen (c1) active with session 2 of daniel in the background; reactivating the session.
+-- errors
+== keep-session.sh (status 0)
+Login screen (c1) active with session 2 of daniel in the background; reactivating the session.
+-- errors
+== keep-session.sh (status 0)
+Login screen (c1) active with session 2 of daniel in the background; reactivating the session.
+-- errors
+== keep-session.sh (status 0)
+Login screen (c1) active with session 2 of daniel in the background; reactivating the session.
+-- errors
+== keep-session.sh (status 0)
 Login screen (c1) active with session 2 of daniel in the background; reactivating the session.
 -- errors
 == keep-session.sh (status 0)
@@ -36,8 +69,28 @@ Login screen (c1) active with session 2 of daniel in the background; reactivatin
 -- errors
 == keep-session.sh (status 0)
 -- errors
-== keep-session.sh (status 1)
+== keep-session.sh (status 0)
 Login screen (c1) active with session 2 of daniel in the background; reactivating the session.
+Login screen (c1) active with session 2 of daniel in the background; reactivating the session.
+-- errors
+Could not activate session 2; checking again.
+Could not activate session 2; checking again.
+== keep-session.sh (status 0)
+Login screen (c1) active with session 4 of daniel in the background; reactivating the session.
+Login screen (c1) active with session 4 of daniel in the background; reactivating the session.
+-- errors
+Failed to get session: No session '3' known
+Failed to get session: No session '3' known
+== keep-session.sh (status 1)
+-- errors
+== keep-session.sh (status 0)
+Login screen (c1) active with session 2 of debian in the background; reactivating the session.
+-- errors
+== keep-session.sh (status 0)
+Login screen (c1) active with session 2 of daniel in the background; reactivating the session.
+-- errors
+== keep-session.sh (status 0)
+Login screen (c1) active with session 2 of fedora in the background; reactivating the session.
 -- errors
 == keep-session.sh (status 0)
 -- errors

@@ -70,10 +70,11 @@ coverage:
     - su tester -c 'pip install --quiet --user coverage && bash tests/coverage.sh'
   coverage: '/^TOTAL\s.*\s(\d+(?:\.\d+)?)%$/'
 
-# The mutation gate mutates the files changed since the base: the target branch of a merge request,
-# or the previous tip of the pushed branch. A new branch has no previous tip, so every file is
-# mutated, which takes hours; the two slices split every run. The image lacks git, which the gate
-# needs to find the changes.
+# The mutation gate mutates the files changed since the base: the target of a merge request, where a
+# branch leaves the default branch, or the previous tip of the default branch. A push to the default
+# branch checks only what it adds, so a survivor that one push leaves is not reported again by the
+# next: a pipeline schedule (CI/CD > Schedules) mutates every file, which takes hours. The two
+# slices split every run. The image lacks git, which the gate needs to find the changes.
 mutation:
   extends: .linux
   stage: mutation
@@ -90,10 +91,18 @@ mutation:
     - apt-get update -qq && apt-get install -qq -y --no-install-recommends git > /dev/null
     - !reference [.linux, before_script]
   script:
+    - |
+      MUTATION_SCOPE=changed
+      case "$CI_PIPELINE_SOURCE:$CI_COMMIT_BRANCH" in
+        merge_request_event:*) MUTATION_BASE="$CI_MERGE_REQUEST_DIFF_BASE_SHA" ;;
+        schedule:*) MUTATION_BASE="" MUTATION_SCOPE=all ;;
+        *:"$CI_DEFAULT_BRANCH") MUTATION_BASE="$CI_COMMIT_BEFORE_SHA" ;;
+        # As tester, who owns the checkout: git refuses a repository of another user
+        *) MUTATION_BASE="$(su tester -c "git fetch --quiet origin '$CI_DEFAULT_BRANCH' && git merge-base FETCH_HEAD HEAD")" || exit 1 ;;
+      esac
     # GitLab counts the slices from one and the gate from zero
-    - export MUTATION_BASE="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}"
     - export MUTATION_SHARD="$((CI_NODE_INDEX - 1))/$CI_NODE_TOTAL"
-    - su tester -c "MUTATION_BASE=$MUTATION_BASE MUTATION_SHARD=$MUTATION_SHARD bash tests/check-mutations.sh"
+    - su tester -c "MUTATION_BASE=$MUTATION_BASE MUTATION_SCOPE=$MUTATION_SCOPE MUTATION_SHARD=$MUTATION_SHARD bash tests/check-mutations.sh"
 
 # The release notes are the CHANGELOG.md section of the tag; tests/test_release.py runs the same awk.
 release:

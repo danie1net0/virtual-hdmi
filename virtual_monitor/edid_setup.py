@@ -12,8 +12,10 @@ The output is the one the current boot already uses for the EDID, or else a free
 virtual connectors never get it. Outputs come from /sys/class/drm, as cardN-NAME folders.
 """
 
+import atexit
 import contextlib
 import re
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -27,11 +29,24 @@ NOT_INSTALLED = (
     "The virtual monitor is not installed at this boot, so no output takes a new EDID. Install it "
     "first and reboot: virtual-monitor --install-edid"
 )
+# When the output switched is not the virtual monitor's, which takes the new EDID
+NOT_VIRTUAL_OUTPUT = (
+    "{connector} does not list {size}, and a new size goes only to the virtual monitor's output, which "
+    "the desktop does not list now, as when it is off: turn it on in the display settings first"
+)
 # The desktop lists the new size a moment after the output comes back
 WAIT_ATTEMPTS = 20
 WAIT_MILLISECONDS = 500
+# A listed rate this close to the rate of the EDID's timing is that timing: the display tools round it
+# (xrandr to 0.01 Hz, KScreen and wlr-randr to 0.001 Hz), while the rates of the other modes of a size
+# are whole hertz away
+RATE_TOLERANCE_HZ = 0.25
 BUILT_IN = ("eDP", "LVDS", "DSI", "DPI", "Virtual", "Writeback")
 PREFERRED_KINDS = ("HDMI", "DP", "DVI")
+# When write_edid cannot write the EDID file: TMPDIR full, read-only or gone
+WRITE_FAILED = "Cannot write the EDID file, so nothing changed: {error}"
+# The folders of the EDID files write_edid wrote, until remove_edids removes them
+EDID_FOLDERS = []
 
 
 def connector_name(folder):
@@ -89,11 +104,29 @@ def target_output(drm=DRM):
 
 
 def write_edid(modes):
-    """Generates the EDID of the modes into a temporary file and returns its path; raises EdidError."""
+    """Generates the EDID of the modes into a temporary file and returns its path; raises EdidError,
+    and OSError when the temporary folder is full or cannot be written (WRITE_FAILED says it).
+    remove_edids removes it."""
     _timings, data = edid.generate(modes)
-    path = Path(tempfile.mkdtemp(prefix="edid-")) / "virtual-monitor.bin"
+    folder = Path(tempfile.mkdtemp(prefix="edid-"))
+    EDID_FOLDERS.append(folder)
+    path = folder / "virtual-monitor.bin"
     path.write_bytes(data)
     return path
+
+
+def remove_edids():
+    """Removes the EDID files of write_edid and their folders: install-edid.sh and set-edid.sh copy
+    the file, which is of no use once the command that took it has ended. The window removes them
+    when its command ends; the terminal, whose process ends right after the command, at exit. A
+    folder already gone (a cleaner of /tmp) is no error."""
+    folders = list(EDID_FOLDERS)
+    EDID_FOLDERS.clear()
+    for folder in folders:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+atexit.register(remove_edids)
 
 
 def install_command(edid_path, connector, elevate):
@@ -139,17 +172,45 @@ def listed_modes(backend, connector):
         return []
 
 
-def wait_for_size(backend, connector, timing):
-    """The mode of the size of timing once the desktop lists it, or None after WAIT_ATTEMPTS checks."""
-    mode = size_mode(listed_modes(backend, connector), timing)
+def listing(modes):
+    """What tells the modes an output lists apart: the id, size and rate of each one, in order (KScreen
+    numbers its modes by position), without which one is current."""
+    return [(mode.id, *mode.size_and_rate) for mode in modes]
+
+
+def same_rate(mode, timing):
+    return abs(mode.refresh - timing.refresh) <= RATE_TOLERANCE_HZ
+
+
+def new_size_mode(modes, timing, before, last):
+    """The mode of the size and rate of timing in modes, which the output lists now, once the listing
+    differs from before (listing() of the modes listed before the new EDID). Until the desktop reads
+    the new EDID it may still list the old modes, whose mode of that size may have another rate or, in
+    KScreen, an id that the new listing gives another mode. A new EDID with the same modes leaves the
+    listing as it was: the last check (last) takes the mode without a change. None when there is no
+    such mode yet."""
+    if listing(modes) == before and not last:
+        return None
+
+    mode = size_mode(modes, timing)
+    if mode is None or not same_rate(mode, timing):
+        return None
+
+    return mode
+
+
+def wait_for_size(backend, connector, timing, before):
+    """The mode the new EDID gives the size of timing (new_size_mode, before being the listing of the
+    output before the EDID changed) once the desktop lists it, checked every WAIT_MILLISECONDS; None
+    after WAIT_ATTEMPTS checks."""
     for _attempt in range(WAIT_ATTEMPTS - 1):
+        mode = new_size_mode(listed_modes(backend, connector), timing, before, False)
         if mode is not None:
             return mode
 
         time.sleep(WAIT_MILLISECONDS / 1000)
-        mode = size_mode(listed_modes(backend, connector), timing)
 
-    return mode
+    return new_size_mode(listed_modes(backend, connector), timing, before, True)
 
 
 def set_command(edid_path, connector, elevate):
@@ -157,11 +218,22 @@ def set_command(edid_path, connector, elevate):
     return [*elevate, "bash", str(SET_SCRIPT), str(edid_path), connector]
 
 
-def size_command(text, timing, elevate):
-    """The command that gives the virtual monitor an EDID with the size in text (whose timing is
-    timing), through elevate; None when the virtual monitor is not installed at this boot."""
-    output = displays.command_line_connector()
-    if output is None:
-        return None
+def size_refusal(backend, connector, size):
+    """Why a new EDID cannot give connector, which does not list size, that size: NOT_INSTALLED when
+    the virtual monitor is not installed at this boot, NOT_VIRTUAL_OUTPUT when connector is not its
+    output; "" when it can. The EDID goes to the virtual monitor's output, and pick_connector takes
+    another one when the desktop does not list it: wlr-randr, KScreen and cosmic-randr leave out an
+    output that is off, and waiting on another would end with no new mode."""
+    if displays.command_line_connector() is None:
+        return NOT_INSTALLED
 
-    return set_command(write_edid(custom_modes(text, timing)), output, elevate)
+    if connector in displays.virtual_connectors(backend):
+        return ""
+
+    return NOT_VIRTUAL_OUTPUT.format(connector=connector, size=size)
+
+
+def size_command(text, timing, elevate):
+    """The command that gives the virtual monitor, installed at this boot (size_refusal), an EDID with
+    the size in text (whose timing is timing), through elevate."""
+    return set_command(write_edid(custom_modes(text, timing)), displays.command_line_connector(), elevate)

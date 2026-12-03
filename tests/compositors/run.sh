@@ -12,8 +12,8 @@
 #
 # The sway session also has xrandr, XWayland and kscreen-doctor with Qt's Wayland plugin. xrandr
 # only reaches XWayland and must not take over: with wlr-randr failing, the app must refuse it and
-# say why, and DISPLAY=:0 must not hide the Wayland session. kscreen-doctor waits for KWin, which
-# the timeout bounds. That kscreen-doctor is made to talk Wayland is only unit-tested: with Qt's
+# say why, and DISPLAY=:0 must not hide the Wayland session. kscreen-doctor is not tried with no
+# KWin running. That kscreen-doctor is made to talk Wayland is only unit-tested: with Qt's
 # Wayland plugin installed, Qt 6 talks Wayland anyway. Every session checks
 # that a mode the output does not list is refused. The app runs with only XDG_RUNTIME_DIR set, as
 # over SSH, so virtual_monitor/session.py finds the session.
@@ -28,8 +28,8 @@
 
 set -euo pipefail
 
-SCRIPT="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
-PROJECT_FOLDER="$(cd "$(dirname "$0")/../.." && pwd)"
+SCRIPT="$(CDPATH= cd -- "$(dirname "$0")" && pwd)/$(basename "$0")"
+PROJECT_FOLDER="$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)"
 SESSION="${1:-}"
 X11_DISPLAY=":7"
 XVFB_DISPLAY=":8"
@@ -297,7 +297,8 @@ list_with_failing() {
 check_xrandr_refused() {
     list_with_failing wlr-randr
 
-    [[ $status -eq 1 && "$message" == *"X11 (xrandr): a Wayland session, where it only reaches XWayland"* ]] \
+    [[ $status -eq 1 && "$message" == *"X11 (xrandr): a Wayland session, where it only reaches XWayland"* \
+        && "$message" == *"KDE Plasma (kscreen-doctor): KWin is not running"* ]] \
         || fail "with wlr-randr failing, --list gave $status: $message"
 }
 
@@ -320,6 +321,21 @@ check_gnome() {
     # Mutter offers a scale only when the logical size stays large enough: 1280x720 has 1 alone
     app --apply 2560x1440@60.000 --temp
     check_scale mutter_scale
+    check_whole_scales_only
+}
+
+# Mutter on X11 has whole scales only: --scale 1.75 takes 2 and says so. The scale goes back to 1
+# first, so the 2 read after it comes from this switch and not from check_scale
+check_whole_scales_only() {
+    app --scale 1 --temp
+    scale="$(mutter_scale)" || fail "the compositor's tool did not give the scale"
+    [[ "$scale" == 1.0 ]] || fail "--scale 1 left the scale at $scale"
+
+    output="$(app --scale 1.75 --temp 2>&1)" || fail "--scale 1.75 failed: $output"
+
+    [[ "$output" == *"has no scale 1.75 for 2560x1440, so it took 2,"* ]] || fail "--scale 1.75 gave: $output"
+    scale="$(mutter_scale)" || fail "the compositor's tool did not give the scale"
+    [[ "$scale" == 2.0 ]] || fail "--scale 1.75 left the scale at $scale"
 }
 
 check_kde() {

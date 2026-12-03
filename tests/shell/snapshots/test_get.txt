@@ -29,3 +29,11 @@ Invalid VERSION: ../evil
 ==> Downloading https://gitlab.com/danie1net0/virtual-hdmi/-/archive/--dev/virtual-hdmi---dev.tar.gz
 ==> Installing
 -- errors
+== get.sh --skip-check --dest-dir CASE/destination (status 0)
+==> Downloading https://gitlab.com/danie1net0/virtual-hdmi/-/archive/master/virtual-hdmi-master.tar.gz
+==> Installing
+App installed: CASE/destination/virtual-monitor
+Icon installed: CASE/destination/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/destination/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors

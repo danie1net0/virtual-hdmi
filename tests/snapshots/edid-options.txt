@@ -11,7 +11,8 @@ works on any machine.
 Usage:
   python3 -m virtual_monitor.edid output.bin 3440x1440@312:60 2560x1080@216:60 ...
     each mode is WIDTHxHEIGHT[@CLOCK_MHZ][:TARGET_HZ] (TARGET_HZ defaults to 60); without
-    CLOCK_MHZ it takes the safe clock that gets closest to TARGET_HZ
+    CLOCK_MHZ it takes the safe clock that gets closest to TARGET_HZ. Each side goes from 64 to 4095
+    pixels, and the clock from 25 to 340 MHz, the HDMI 1.4 range
   python3 -m virtual_monitor.edid output.bin 2360x1640 1920x1200:50
   python3 -m virtual_monitor.edid output.bin 3440x1440@312 --vic 16 --vic 4
     adds standard CEA modes by VIC number

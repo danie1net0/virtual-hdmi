@@ -18,6 +18,11 @@ def completed(returncode=0, stdout=""):
     return subprocess.CompletedProcess([], returncode, stdout=stdout, stderr="")
 
 
+def scope_file(shell_tests):
+    """A scope.py whose SHELL_TESTS is shell_tests, after a docstring, an import and another assignment."""
+    return f'"""Scope."""\n\nimport re\n\nSHELL_LIBRARY = "tests/shell/lib.sh"\nSHELL_TESTS = {shell_tests!r}\n'
+
+
 class SourcesTest(unittest.TestCase):
     def test_python_sources_are_the_code_and_the_test_tools(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -86,7 +91,7 @@ class ChangedFilesTest(unittest.TestCase):
             git.call_args_list,
             [
                 mock.call(ROOT, "rev-parse", "--verify", "--quiet", "base^{commit}"),
-                mock.call(ROOT, "diff", "--name-only", "--diff-filter=d", "base"),
+                mock.call(ROOT, "diff", "--name-only", "base"),
                 mock.call(ROOT, "ls-files", "--others", "--exclude-standard"),
             ],
         )
@@ -98,11 +103,61 @@ class ChangedFilesTest(unittest.TestCase):
         git.assert_called_once()
 
 
+class ShellTestsChangedTest(unittest.TestCase):
+    """git answers as it would where scope.py changed since base, which held it as shown says."""
+
+    def changed(self, shown, diff=f"{scope.SCOPE}\n", untracked=""):
+        answers = [completed(), completed(stdout=diff), completed(stdout=untracked), shown]
+        with mock.patch.object(scope, "git", side_effect=answers) as git:
+            changed = scope.changed_files(ROOT, "base")
+
+        self.assertEqual(git.call_args_list[-1], mock.call(ROOT, "show", "base:tests/mutation/scope.py"))
+        return changed
+
+    def test_a_script_whose_tests_changed_comes_as_if_changed(self):
+        base = {**scope.SHELL_TESTS, "scripts/set-edid.sh": ("tests/shell/test_set_edid.sh",)}
+        changed = self.changed(completed(stdout=scope_file(base)))
+        self.assertEqual(changed, [scope.SCOPE, "scripts/set-edid.sh"])
+        self.assertEqual(scope.affected(ROOT, changed), [scope.SCOPE, "scripts/set-edid.sh"])
+
+    def test_a_script_new_in_the_list_comes_as_if_changed(self):
+        base = {script: tests for script, tests in scope.SHELL_TESTS.items() if script != "scripts/auto-login.sh"}
+        self.assertEqual(self.changed(completed(stdout=scope_file(base))), [scope.SCOPE, "scripts/auto-login.sh"])
+
+    def test_the_same_tests_bring_no_script(self):
+        self.assertEqual(self.changed(completed(stdout=scope_file(scope.SHELL_TESTS))), [scope.SCOPE])
+
+    def test_every_script_comes_when_the_base_has_no_scope_file(self):
+        # git show fails on a path the revision does not have; here scope.py is new, so untracked
+        changed = self.changed(completed(returncode=128), diff="", untracked=f"{scope.SCOPE}\n")
+        self.assertEqual(changed, [scope.SCOPE, *SHELL])
+
+    def test_every_script_comes_when_the_base_has_no_shell_tests(self):
+        without_list = '"""Scope."""\n\nimport re\n\nSHELL_LIBRARY = "tests/shell/lib.sh"\n'
+        self.assertEqual(self.changed(completed(stdout=without_list)), [scope.SCOPE, *SHELL])
+
+    def test_the_base_is_not_read_when_the_scope_did_not_change(self):
+        answers = [completed(), completed(stdout="README.md\n"), completed()]
+        with mock.patch.object(scope, "git", side_effect=answers) as git:
+            self.assertEqual(scope.changed_files(ROOT, "base"), ["README.md"])
+
+        self.assertEqual(git.call_count, 3)
+
+
 class AffectedTest(unittest.TestCase):
     def test_a_changed_source_is_mutated(self):
         self.assertEqual(scope.affected(ROOT, ["virtual_monitor/edid.py"]), ["virtual_monitor/edid.py"])
         self.assertEqual(scope.affected(ROOT, ["tests/mutation/gate.py"]), ["tests/mutation/gate.py"])
         self.assertEqual(scope.affected(ROOT, ["scripts/set-edid.sh"]), ["scripts/set-edid.sh"])
+
+    def test_the_python_mutants_pull_in_every_python_source(self):
+        self.assertEqual(scope.affected(ROOT, ["tests/mutation/python_mutants.py"]), PYTHON)
+
+    def test_the_other_gate_files_pull_in_no_script(self):
+        # Mutating every script takes hours; the scheduled run that mutates everything covers them
+        for path in ("tests/mutation/shell_mutants.py", "tests/mutation/runner.py", "tests/shell/shell_coverage.py"):
+            with self.subTest(path=path):
+                self.assertEqual(scope.affected(ROOT, [path]), [path])
 
     def test_a_python_test_pulls_in_every_python_source(self):
         for path in ("tests/test_cli.py", "tests/fake_gi.py", "tests/snapshots/messages.txt"):
@@ -118,6 +173,16 @@ class AffectedTest(unittest.TestCase):
             ["scripts/install-session.sh", "scripts/keep-session.sh"],
         )
         self.assertEqual(scope.affected(ROOT, ["tests/shell/snapshots/test_get.txt"]), ["get.sh", "install.sh"])
+
+    def test_a_deleted_test_pulls_in_the_code_it_tested_and_a_deleted_source_nothing(self):
+        self.assertEqual(scope.affected(ROOT, ["tests/test_gone.py"]), PYTHON)
+        self.assertEqual(scope.affected(ROOT, ["tests/shell/test_set_edid.sh"]), ["scripts/set-edid.sh"])
+        self.assertEqual(scope.affected(ROOT, ["virtual_monitor/gone.py", "scripts/gone.sh"]), [])
+
+    def test_a_shell_test_in_no_list_pulls_in_every_script(self):
+        # Deleted, it is gone from SHELL_TESTS too, so the scripts it tested are not known
+        self.assertEqual(scope.affected(ROOT, ["tests/shell/test_gone.sh"]), SHELL)
+        self.assertEqual(scope.affected(ROOT, ["tests/shell/snapshots/test_gone.txt"]), SHELL)
 
     def test_other_files_pull_in_nothing(self):
         changed = ["README.md", "tests/run.sh", "tests/boot/run.sh", "tests/shell/notes.txt", "tests/other/test_a.py"]

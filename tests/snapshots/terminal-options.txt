@@ -12,11 +12,11 @@ description: With no options, opens the window.
 --next: version=None
 --restore: help='reapplies the last remembered mode' metavar=None choices=None default=False
 --restore: version=None
---size: help='applies any size, like the screen you connect from (2880x1800), and remembers it like --apply; a size the output does not list gets a new EDID right away (asks for sudo). Also WIDTHxHEIGHT[@MHZ][:HZ]' metavar='WIDTHxHEIGHT' choices=None default=None
+--size: help='applies any size, like the screen you connect from (2880x1800), and remembers it like --apply; a size the output does not list gets a new EDID right away (asks for sudo or doas). Also WIDTHxHEIGHT[@MHZ][:HZ]' metavar='WIDTHxHEIGHT' choices=None default=None
 --size: version=None
---install-edid: help='installs the virtual monitor, so a free output works with no monitor plugged in (asks for sudo)' metavar=None choices=None default=False
+--install-edid: help='installs the virtual monitor, so a free output works with no monitor plugged in (asks for sudo or doas)' metavar=None choices=None default=False
 --install-edid: version=None
---auto-login: help='opens your desktop session at boot (on, the default) or stops it (off), so the machine works with no one at it (asks for sudo)' metavar=None choices=('on', 'off') default=None
+--auto-login: help='opens your desktop session at boot (on, the default) or stops it (off), so the machine works with no one at it (asks for sudo or doas)' metavar=None choices=('on', 'off') default=None
 --auto-login: version=None
 --output: help='with --install-edid: the output, like HDMI-A-1 or DP-1' metavar='NAME' choices=None default=None
 --output: version=None

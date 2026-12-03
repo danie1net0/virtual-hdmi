@@ -8,7 +8,10 @@
 
 set -uo pipefail
 
-PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# As root, a script under test (or a mutant of one) that misses ROOT would change the real system
+[[ "$(id -u)" -ne 0 ]] || { echo "Run the shell tests as a regular user, not as root." >&2; exit 1; }
+
+PROJECT="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TEMPORARY="$(mktemp -d)"
 trap 'rm -rf "$TEMPORARY"' EXIT
 TOOLS_FOLDER="$TEMPORARY/bin"
@@ -23,6 +26,14 @@ TOOLS=(bash sh cat sed grep awk tail head mkdir install chmod cp mv rm ln ls dir
 mkdir -p "$TOOLS_FOLDER"
 for tool in "${TOOLS[@]}"; do
     ln -s "$(command -v "$tool")" "$TOOLS_FOLDER/$tool"
+done
+
+# Without ROOT the scripts work on /: these stand first in PATH there and refuse to write
+REFUSING_FOLDER="$TEMPORARY/refusing"
+mkdir -p "$REFUSING_FOLDER"
+for tool in mkdir install cp mv rm ln chmod touch; do
+    printf '#!/bin/sh\necho "%s: refused, the test runs without ROOT" >&2\nexit 1\n' "$tool" > "$REFUSING_FOLDER/$tool"
+    chmod +x "$REFUSING_FOLDER/$tool"
 done
 
 # Starts a new case: empty root, stubs and call log
@@ -52,11 +63,13 @@ stub() {
 
 # run_script script [arguments...]: runs in the sandbox; leaves stdout in $OUTPUT, stderr in $ERRORS and the exit code in $STATUS.
 # EXTRA_PATH, when set, goes at the end of the sandbox PATH. UNSET_ROOT=1 runs without ROOT, as on
-# a real machine (only for runs that stop before writing anything).
+# a real machine (only for runs that stop before writing anything), with the tools that write
+# refusing to (a stub of the case still comes first).
 run_script() {
     local script="$1" path="$STUBS:$TOOLS_FOLDER${EXTRA_PATH:+:$EXTRA_PATH}" root_setting=(ROOT="$ROOT")
     shift
     [[ -z "${UNSET_ROOT:-}" ]] || root_setting=(-u ROOT)
+    [[ -z "${UNSET_ROOT:-}" ]] || path="$STUBS:$REFUSING_FOLDER:$TOOLS_FOLDER${EXTRA_PATH:+:$EXTRA_PATH}"
 
     if [[ -z "${COVERAGE:-}" ]]; then
         env "${root_setting[@]}" PATH="$path" bash "$script" "$@" > "$OUTPUT" 2> "$ERRORS"
@@ -140,9 +153,11 @@ contains() {
     check "$3" grep -qF -- "$2" "$1"
 }
 
+# not_contains file text description: the file exists and does not have the text; a missing file
+# fails (grep exits with 2), so a file that was never written does not pass for one without the text
 not_contains() {
     grep -qF -- "$2" "$1" 2> /dev/null
-    record "$3" "$(($? != 0))"
+    record "$3" "$(($? == 1))"
 }
 
 # called "command arguments": the stub was called with exactly these arguments

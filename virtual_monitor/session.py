@@ -8,7 +8,8 @@ shell opened over SSH or on a text console. Only fills what is missing, never ch
                             XDG_SESSION_TYPE says x11: there a socket is a nested compositor's
   DISPLAY                   the X server socket in /tmp/.X11-unix (X11, or XWayland): the lowest one the
                             user owns, else the lowest one (the login screen may hold :0)
-  XAUTHORITY                the X cookie that the display manager or the compositor wrote
+  XAUTHORITY                for a local display (:N, set or found), the X cookie that the display
+                            manager or the compositor wrote, else ~/.Xauthority
 
 A wayland-N socket counts only when it accepts a connection: a compositor that crashed leaves its
 socket behind, which would hide a live one with a higher number, and with it the Wayland tools
@@ -94,12 +95,23 @@ def lowest_socket(folder, prefix, uid=None, usable=is_socket):
     return min(ranked)[2]
 
 
-def xauthority(runtime, home):
-    """The first X cookie file found, or None."""
-    candidates = [home / ".Xauthority"]
+def runtime_cookies(runtime):
+    """The X cookie files the display manager or the compositor left in the runtime folder."""
+    candidates = []
+    if runtime is None:
+        return candidates
+
     for pattern in XAUTHORITY_PATTERNS:
         candidates.extend(sorted(runtime.glob(pattern)))
 
+    return candidates
+
+
+def xauthority(runtime, home):
+    """The first X cookie file found, or None. ~/.Xauthority comes last: sshd writes it at every
+    ssh -X login, and then it may hold only the forwarded displays."""
+    candidates = runtime_cookies(runtime)
+    candidates.append(home / ".Xauthority")
     return next((str(candidate) for candidate in candidates if candidate.is_file()), None)
 
 
@@ -122,7 +134,7 @@ def add_wayland_variable(found, environment, runtime):
     found["WAYLAND_DISPLAY"] = wayland
 
 
-def add_x11_variables(found, environment, runtime, home, x11_sockets, uid):
+def add_display_variable(found, environment, x11_sockets, uid):
     if environment.get("DISPLAY"):
         return
 
@@ -131,25 +143,43 @@ def add_x11_variables(found, environment, runtime, home, x11_sockets, uid):
         return
 
     found["DISPLAY"] = f":{x11_socket[1:]}"
+
+
+def add_xauthority_variable(found, environment, runtime, home):
+    """Also when DISPLAY=:0 comes exported over SSH. A forwarded display (localhost:10.0) keeps the
+    cookie that ssh -X wrote, which X finds by itself."""
+    display = found.get("DISPLAY") or environment.get("DISPLAY")
+    if environment.get("XAUTHORITY") or not str(display).startswith(":"):
+        return
+
     cookie = xauthority(runtime, home)
-    if not environment.get("XAUTHORITY") and cookie:
-        found["XAUTHORITY"] = cookie
+    if cookie is None:
+        return
+
+    found["XAUTHORITY"] = cookie
 
 
 def missing_variables(environment, uid, home, runtime_root=RUNTIME_ROOT, x11_sockets=X11_SOCKETS):
     """The session variables the environment lacks and this user's session provides."""
     found = {}
     runtime = runtime_folder(environment, uid, runtime_root)
+    add_runtime_variables(found, environment, runtime)
+    add_display_variable(found, environment, x11_sockets, uid)
+    add_xauthority_variable(found, environment, runtime, home)
+    return found
+
+
+def add_runtime_variables(found, environment, runtime):
+    """XDG_RUNTIME_DIR and the sockets in it. A system without logind (Void, Alpine, Devuan) may have
+    no runtime folder, and an X11 session is still found through /tmp/.X11-unix."""
     if runtime is None:
-        return found
+        return
 
     if not environment.get("XDG_RUNTIME_DIR"):
         found["XDG_RUNTIME_DIR"] = str(runtime)
 
     add_bus_variable(found, environment, runtime)
     add_wayland_variable(found, environment, runtime)
-    add_x11_variables(found, environment, runtime, home, x11_sockets, uid)
-    return found
 
 
 def attach():

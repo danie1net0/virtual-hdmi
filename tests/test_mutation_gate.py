@@ -8,6 +8,7 @@ import os
 import runpy
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -24,11 +25,11 @@ def options(arguments, environment=None):
         return gate.parser().parse_args(arguments)
 
 
-def main(arguments, results=None, root=ROOT, failure=None):
-    """The gate run without the MUTATION_ variables of the shell, as CI sets them for its own run."""
+def main(arguments, results=None, root=ROOT, failure=None, user_id=1000):
+    """The gate run by user_id without the MUTATION_ variables of the shell, as CI sets them for its own run."""
     output = io.StringIO()
-    with contextlib.redirect_stdout(output), mock.patch.dict(os.environ, clear=True):
-        with mock.patch.object(runner, "run", return_value=results, side_effect=failure) as run:
+    with contextlib.redirect_stdout(output), mock.patch.dict(os.environ, clear=True), mock.patch.object(os, "geteuid", return_value=user_id):
+        with mock.patch.object(runner, "run", return_value=results, side_effect=failure) as run, mock.patch.object(gate, "supported", return_value=True):
             status = gate.main(arguments, root)
 
     return status, output.getvalue(), run
@@ -59,6 +60,65 @@ class ShardTest(unittest.TestCase):
             self.assertEqual(str(raised.exception), f"{text} is not a slice like 0/4 (index from 0, below the total)")
 
 
+def operating_system(count, affinity=None):
+    """A stand-in for os with count processors, and sched_getaffinity (Linux) when affinity is the
+    number of processors the process may run on."""
+    system = types.SimpleNamespace(cpu_count=lambda: count)
+    if affinity is not None:
+        # The processors of process 0, the calling one; another process has none here
+        system.sched_getaffinity = {0: set(range(affinity))}.__getitem__
+
+    return system
+
+
+class UsableProcessorsTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.quota_file = Path(temporary.name) / "cpu.max"
+
+    def usable(self, system, quota=None):
+        if quota is not None:
+            self.quota_file.write_text(f"{quota}\n")
+
+        return gate.usable_processors(self.quota_file, system)
+
+    def test_every_processor_with_neither_affinity_nor_quota(self):
+        # macOS
+        self.assertEqual(self.usable(operating_system(16)), 16)
+
+    def test_the_processors_the_process_may_run_on(self):
+        self.assertEqual(self.usable(operating_system(16, affinity=4)), 4)
+
+    def test_the_processors_of_the_cgroup_quota(self):
+        # docker run --cpus 2 on a machine of sixteen
+        self.assertEqual(self.usable(operating_system(16, affinity=16), "200000 100000"), 2)
+        self.assertEqual(self.usable(operating_system(16), "200000 100000"), 2)
+
+    def test_a_part_of_a_processor_is_left_out(self):
+        self.assertEqual(self.usable(operating_system(16, affinity=16), "350000 100000"), 3)
+
+    def test_at_least_one(self):
+        self.assertEqual(self.usable(operating_system(16, affinity=16), "50000 100000"), 1)
+        self.assertEqual(self.usable(operating_system(16), "0 100000"), 1)
+
+    def test_the_fewest_of_affinity_and_quota(self):
+        self.assertEqual(self.usable(operating_system(16, affinity=3), "800000 100000"), 3)
+        self.assertEqual(self.usable(operating_system(16, affinity=8), "500000 100000"), 5)
+
+    def test_max_is_no_quota(self):
+        self.assertEqual(self.usable(operating_system(16, affinity=6), "max 100000"), 6)
+        self.assertEqual(self.usable(operating_system(16), "max 100000"), 16)
+
+    def test_an_unreadable_quota_is_no_quota(self):
+        self.quota_file.mkdir()
+        self.assertEqual(self.usable(operating_system(16, affinity=6)), 6)
+
+    def test_reads_the_cgroup_of_this_system(self):
+        self.assertEqual(gate.CPU_QUOTA, Path("/sys/fs/cgroup/cpu.max"))
+        self.assertEqual(gate.usable_processors.__defaults__, (gate.CPU_QUOTA, os))
+
+
 class ParserTest(unittest.TestCase):
     def test_defaults(self):
         parsed = options([])
@@ -66,7 +126,7 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(parsed.base, "origin/master")
         self.assertFalse(parsed.all)
         self.assertEqual(parsed.shard, (0, 1))
-        self.assertEqual(parsed.jobs, os.cpu_count())
+        self.assertEqual(parsed.jobs, gate.usable_processors())
 
     def test_the_environment_sets_the_defaults(self):
         environment = {"MUTATION_BASE": "abc", "MUTATION_SCOPE": "all", "MUTATION_SHARD": "1/4", "MUTATION_JOBS": "3"}
@@ -136,7 +196,44 @@ class MutantsOfTest(unittest.TestCase):
             self.assertEqual(gate.mutants_of(root, ["a.py", "b.sh"], (1, 3)), [found[1], found[4]])
 
 
+def version(major, minor):
+    return types.SimpleNamespace(major=major, minor=minor)
+
+
+class SupportedTest(unittest.TestCase):
+    def test_needs_python_3_12(self):
+        self.assertTrue(gate.supported(version(3, 12)))
+        self.assertTrue(gate.supported(version(4, 0)))
+        self.assertFalse(gate.supported(version(3, 11)))
+        self.assertFalse(gate.supported(version(2, 13)))
+
+
 class MainTest(unittest.TestCase):
+    def test_refuses_an_older_python(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), mock.patch.object(gate, "supported", return_value=False) as supported:
+            self.assertEqual(gate.main(["a.py"]), 2)
+
+        supported.assert_called_once_with(sys.version_info)
+        self.assertEqual(output.getvalue(), "The mutation gate needs Python 3.12 or later.\n")
+
+    def test_refuses_to_run_as_root(self):
+        # A mutant that misses a ROOT= of the tests would change the real system
+        status, output, run = main(["a.py"], user_id=0)
+
+        self.assertEqual((status, output), (2, "Run the mutation gate as a regular user, not as root.\n"))
+        run.assert_not_called()
+
+    def test_runs_as_any_other_user(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "a.py").write_text("x = 1\n")
+            for user_id in (1, 501, 1000):
+                with self.subTest(user_id=user_id):
+                    status, _output, run = main(["a.py"], [], root, user_id=user_id)
+                    self.assertEqual(status, 0)
+                    run.assert_called_once()
+
     def test_nothing_to_mutate(self):
         with mock.patch.object(scope, "changed_files", return_value=["README.md"]):
             status, output, run = main(["--base", "abc"])
@@ -191,6 +288,19 @@ class MainTest(unittest.TestCase):
             "Mutation of a.py: 2 mutants.\nThe tests of a.py fail without any mutant, so no mutant was tested.\n",
         )
 
+    def test_fails_when_a_file_is_gone_from_the_original(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "a.py").write_text("x = 1\n")
+            status, output, _run = main(["a.py"], root=root, failure=runner.MissingOriginal("/tmp/copies/original/tests/__init__.py"))
+
+        self.assertEqual(status, 1)
+        self.assertEqual(
+            output,
+            "Mutation of a.py: 2 mutants.\n/tmp/copies/original/tests/__init__.py is gone, so the copies of the project"
+            " can no longer be put back: something removed it while the gate ran.\n",
+        )
+
     def test_the_shell_variables_do_not_reach_the_tests(self):
         environment = {"MUTATION_SHARD": "1/2", "MUTATION_JOBS": "7", "MUTATION_SCOPE": "all", "MUTATION_BASE": "abc"}
         with mock.patch.dict(os.environ, environment), tempfile.TemporaryDirectory() as folder:
@@ -199,7 +309,7 @@ class MainTest(unittest.TestCase):
             _status, output, run = main(["a.py"], [], root)
 
         self.assertEqual(output.splitlines()[0], "Mutation of a.py: 2 mutants.")
-        self.assertEqual(run.call_args.args[2], os.cpu_count())
+        self.assertEqual(run.call_args.args[2], gate.usable_processors())
 
     def test_the_root_is_the_project(self):
         self.assertEqual(gate.ROOT, ROOT)

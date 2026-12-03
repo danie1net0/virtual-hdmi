@@ -5,8 +5,14 @@ The gate mutates the files that changed since a base revision. A changed test pu
 tests: a Python test (or tests/snapshots, or a Python helper in tests/) pulls in every Python
 source, since the whole Python suite runs in under two seconds; a shell test or its snapshot pulls
 in the scripts it tests; tests/shell/lib.sh pulls in every script.
+
+The gate's own files are mutated themselves, with two more: a change to SHELL_TESTS in this file
+pulls in each script whose list of tests changed, and a change to python_mutants.py every Python
+source. A change to shell_mutants.py, runner.py or shell_coverage.py pulls in no script, since
+mutating them all takes hours; the scheduled run that mutates everything covers it.
 """
 
+import ast
 import re
 import subprocess
 import sys
@@ -23,9 +29,11 @@ SHELL_TESTS = {
     "scripts/install-session.sh": ("tests/shell/test_install_session.sh",),
     "scripts/install-xfce.sh": ("tests/shell/test_install_xfce.sh",),
     "scripts/keep-session.sh": ("tests/shell/test_keep_session.sh", "tests/shell/test_install_session.sh"),
-    "scripts/set-edid.sh": ("tests/shell/test_set_edid.sh",),
+    "scripts/set-edid.sh": ("tests/shell/test_set_edid.sh", "tests/shell/test_install_edid.sh"),
 }
 SHELL_LIBRARY = "tests/shell/lib.sh"
+SCOPE = "tests/mutation/scope.py"
+PYTHON_MUTANTS = "tests/mutation/python_mutants.py"
 PYTHON_TEST = re.compile(r"tests/([^/]+\.py|snapshots/.+)")
 SHELL_TEST = re.compile(r"tests/shell/(snapshots/)?(?P<name>test_\w+)\.(sh|txt)")
 
@@ -52,13 +60,38 @@ def git(root, *arguments):
 
 
 def changed_files(root, base):
-    """The files changed since base, untracked ones included; None when git does not know base."""
+    """The files changed since base, untracked and deleted ones included: deleting a test can let
+    mutants of the code it tested survive. The scripts whose tests changed in SHELL_TESTS come
+    too, as if changed. None when git does not know base."""
     if git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").returncode != 0:
         return None
 
-    changed = git(root, "diff", "--name-only", "--diff-filter=d", base).stdout.splitlines()
+    changed = git(root, "diff", "--name-only", base).stdout.splitlines()
     untracked = git(root, "ls-files", "--others", "--exclude-standard").stdout.splitlines()
-    return [*changed, *untracked]
+    files = [*changed, *untracked]
+    return [*files, *retested_scripts(root, base, files)]
+
+
+def retested_scripts(root, base, files):
+    """The scripts whose entry in SHELL_TESTS is new or lists other tests than at base, when this
+    file is among files: the mutants only a dropped test killed would otherwise never run."""
+    if SCOPE not in files:
+        return []
+
+    listed = shell_tests_at(root, base)
+    return [script for script, tests in SHELL_TESTS.items() if listed.get(script) != tests]
+
+
+def shell_tests_at(root, base):
+    """SHELL_TESTS as this file had it at base, read without running the file; empty when base has
+    no such file or no SHELL_TESTS in it. Where base has no such file, git show prints nothing on
+    its standard output, which holds no statement."""
+    shown = git(root, "show", f"{base}:{SCOPE}")
+    for statement in ast.parse(shown.stdout).body:
+        if isinstance(statement, ast.Assign) and ast.unparse(statement.targets[0]) == "SHELL_TESTS":
+            return ast.literal_eval(statement.value)
+
+    return {}
 
 
 def shell_test(path):
@@ -71,17 +104,26 @@ def shell_test(path):
 
 
 def affected_by(path, sources):
+    # New mutation operators give every Python source new mutants, and the Python suite is quick
+    if path == PYTHON_MUTANTS or PYTHON_TEST.fullmatch(path):
+        return [source for source in sources if source.endswith(".py")]
+
     if path in sources:
         return [path]
-
-    if PYTHON_TEST.fullmatch(path):
-        return [source for source in sources if source.endswith(".py")]
 
     if path == SHELL_LIBRARY:
         return list(SHELL_TESTS)
 
     test = shell_test(path)
-    return [script for script, tests in SHELL_TESTS.items() if test in tests]
+    if test is None:
+        return []
+
+    scripts = [script for script, tests in SHELL_TESTS.items() if test in tests]
+    if scripts:
+        return scripts
+
+    # A deleted shell test is in no list any more, so which scripts it tested is not known
+    return list(SHELL_TESTS)
 
 
 def affected(root, changed):

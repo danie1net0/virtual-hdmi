@@ -4,12 +4,14 @@ The mutation gate: no mutant may survive in the files that changed since the bas
 Run it through tests/check-mutations.sh, or as python3 -m tests.mutation. The options default to
 environment variables, so CI and tests/run.sh set them the same way: MUTATION_BASE (the base
 revision, origin/master by default), MUTATION_SCOPE=all (every file), MUTATION_SHARD (one slice of
-the mutants, 0/4 to 3/4 for four slices) and MUTATION_JOBS (mutants tested at once).
+the mutants, 0/4 to 3/4 for four slices) and MUTATION_JOBS (mutants tested at once, by default the
+processors the gate may use: see usable_processors).
 """
 
 import argparse
 import os
 import re
+import sys
 from pathlib import Path
 
 from tests.mutation import python_mutants, runner, scope, shell_mutants
@@ -17,6 +19,8 @@ from tests.mutation import python_mutants, runner, scope, shell_mutants
 ROOT = Path(__file__).resolve().parent.parent.parent
 GENERATORS = {".py": python_mutants.mutants, ".sh": shell_mutants.mutants}
 SHARD = re.compile(r"(?P<index>\d+)/(?P<total>\d+)")
+# The CPU quota of the process's cgroup (v2): microseconds it may run in each period, or max
+CPU_QUOTA = Path("/sys/fs/cgroup/cpu.max")
 
 
 def shard(text):
@@ -26,6 +30,39 @@ def shard(text):
         raise argparse.ArgumentTypeError(f"{text} is not a slice like 0/4 (index from 0, below the total)")
 
     return int(found["index"]), int(found["total"])
+
+
+def usable_processors(quota_file=CPU_QUOTA, operating_system=os):
+    """
+    The processors the gate may keep busy, at least one. os.cpu_count() counts every processor of
+    the machine, also in a container that may use two of them: there, sixteen jobs would share two
+    processors and push the tests of a mutant past their limit. The fewest of the processors, those
+    the process may run on (its affinity) and those of its cgroup's CPU quota.
+    """
+    limits = [operating_system.cpu_count(), *affinity(operating_system), *quota(quota_file)]
+    return max(1, min(limits))
+
+
+def affinity(operating_system):
+    """[the processors the process may run on] where the system tells (Linux); [] elsewhere (macOS)."""
+    if not hasattr(operating_system, "sched_getaffinity"):
+        return []
+
+    return [len(operating_system.sched_getaffinity(0))]
+
+
+def quota(path):
+    """[the processors of the CPU quota in path, as "200000 100000" for two]; [] with no quota ("max
+    100000") or no file (cgroup v1, macOS)."""
+    try:
+        limit, period = path.read_text().split()
+    except OSError:
+        return []
+
+    if limit == "max":
+        return []
+
+    return [int(limit) // int(period)]
 
 
 def parser():
@@ -39,7 +76,7 @@ def parser():
         "--shard", type=shard, default=os.environ.get("MUTATION_SHARD", "0/1"), help="slice of the mutants, like 0/4"
     )
     argument_parser.add_argument(
-        "--jobs", type=int, default=int(os.environ.get("MUTATION_JOBS", os.cpu_count())), help="mutants at once"
+        "--jobs", type=int, default=int(os.environ.get("MUTATION_JOBS", usable_processors())), help="mutants at once"
     )
     return argument_parser
 
@@ -70,7 +107,23 @@ def mutants_of(root, files, slice_of_mutants):
     return found[index::total]
 
 
+def supported(version):
+    """Before Python 3.12, the code inside an f-string has wrong positions: its mutants would land in
+    the wrong place, or not parse."""
+    return (version.major, version.minor) >= (3, 12)
+
+
 def main(arguments, root=ROOT):
+    if not supported(sys.version_info):
+        say("The mutation gate needs Python 3.12 or later.")
+        return 2
+
+    # As root, a mutant that misses a ROOT= of the tests, or elevate() that runs a script with no
+    # sudo, would change the real system
+    if os.geteuid() == 0:
+        say("Run the mutation gate as a regular user, not as root.")
+        return 2
+
     options = parser().parse_args(arguments)
     files = files_to_mutate(options, root)
     if not files:
@@ -83,6 +136,9 @@ def main(arguments, root=ROOT):
         results = runner.run(root, mutants, options.jobs, report=say)
     except runner.BaselineFailure as failure:
         say(f"The tests of {failure} fail without any mutant, so no mutant was tested.")
+        return 1
+    except runner.MissingOriginal as missing:
+        say(f"{missing} is gone, so the copies of the project can no longer be put back: something removed it while the gate ran.")
         return 1
 
     say(runner.summary(results))

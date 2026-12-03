@@ -48,11 +48,29 @@ No output DP-1: the outputs are the names after cardN- in /sys/class/drm
 No output DP-1: the outputs are the names after cardN- in /sys/class/drm
 == set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
 -- errors
-No EDID override for HDMI-A-1: its driver has no EDID override (debugfs hidden by kernel lockdown, or NVIDIA's own modules). Install the modes instead and reboot: virtual-monitor --install-edid --modes '...'
+No EDID override for HDMI-A-1: its driver has no EDID override (NVIDIA's own modules, for one), or debugfs is off. Install the modes instead and reboot: virtual-monitor --install-edid --modes '...'
+== set-edid.sh PROJECT/edid/virtual-monitor.bin A-1 (status 1)
+-- errors
+No output A-1: the outputs are the names after cardN- in /sys/class/drm
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
+-- errors
+No output HDMI-A-1: the outputs are the names after cardN- in /sys/class/drm
 == set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
 ==> Setting the EDID of HDMI-A-1
 -- errors
-PROJECT/scripts/set-edid.sh: line 166: CASE/root/sys/kernel/debug/dri/1/HDMI-A-1/edid_override: Is a directory
+The kernel refused the EDID for HDMI-A-1: kernel lockdown (Secure Boot turns it on in some distributions) refuses every write to debugfs. Install the modes instead and reboot: virtual-monitor --install-edid --modes '...'
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
+==> Setting the EDID of HDMI-A-1
+-- errors
+The kernel refused the EDID for HDMI-A-1 (is it a valid EDID?)
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
+==> Setting the EDID of HDMI-A-1
+-- errors
+The kernel refused the EDID for HDMI-A-1 (is it a valid EDID?)
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
+==> Setting the EDID of HDMI-A-1
+-- errors
+The kernel refused the EDID for HDMI-A-1 (is it a valid EDID?)
 == set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 0)
 ==> Setting the EDID of HDMI-A-1
 Done: HDMI-A-1 has the new modes now and at every boot. To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
@@ -60,6 +78,42 @@ Done: HDMI-A-1 has the new modes now and at every boot. To go back to the instal
 == set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 0)
 ==> Setting the EDID of HDMI-A-1
 Done: HDMI-A-1 has the new modes now and at every boot. To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+-- errors
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 0)
+==> Setting the EDID of HDMI-A-1
+Done: HDMI-A-1 has the new modes now and at every boot. To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+-- errors
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
+==> Setting the EDID of HDMI-A-1
+-- errors
+PROJECT/scripts/set-edid.sh: line 142: CASE/root/sys/class/drm/card1-HDMI-A-1/status: Permission denied
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 0)
+==> Setting the EDID of HDMI-A-1
+Done: HDMI-A-1 has the new modes now and at every boot. To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+-- errors
+== set-edid.sh CASE/root/var/lib/virtual-monitor/edid.bin HDMI-A-1 (status 0)
+==> Setting the EDID of HDMI-A-1
+Done: HDMI-A-1 has the new modes now and at every boot. To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+-- errors
+== set-edid.sh CASE/root/var/lib/virtual-monitor/./edid.bin HDMI-A-1 (status 0)
+==> Setting the EDID of HDMI-A-1
+Done: HDMI-A-1 has the new modes now and at every boot. To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+-- errors
+== set-edid.sh CASE/root/var/lib/../lib/virtual-monitor/edid.bin HDMI-A-1 (status 0)
+==> Setting the EDID of HDMI-A-1
+Done: HDMI-A-1 has the new modes now and at every boot. To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+-- errors
+== set-edid.sh CASE/root/edid-link.bin HDMI-A-1 (status 0)
+==> Setting the EDID of HDMI-A-1
+Done: HDMI-A-1 has the new modes now and at every boot. To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+-- errors
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 0)
+==> Setting the EDID of HDMI-A-1
+Done: HDMI-A-1 has the new modes until the next boot; without systemd, nothing sets them again at boot.
+-- errors
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 0)
+==> Setting the EDID of HDMI-A-1
+Done: HDMI-A-1 has the new modes until the next boot; without systemd, nothing sets them again at boot.
 -- errors
 == set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 0)
 ==> Setting the EDID of HDMI-A-1
@@ -71,18 +125,46 @@ No EDID kept: nothing to set.
 == set-edid.sh --boot (status 0)
 HDMI-A-1 has the kept EDID.
 -- errors
-== set-edid.sh --boot (status 1)
--- errors
-Invalid OUTPUT: HDMI-A-1;reboot (like HDMI-A-1 or DP-1)
-== set-edid.sh --boot (status 1)
--- errors
-CASE/root/var/lib/virtual-monitor/edid.bin is not 256 bytes; it does not look like an EDID.
-== set-edid.sh --boot (status 1)
--- errors
-No EDID override for DP-1 after 30 s: its driver has no EDID override (debugfs hidden by kernel lockdown, or NVIDIA's own modules). Install the modes instead and reboot: virtual-monitor --install-edid --modes '...'
 == set-edid.sh --boot (status 0)
 HDMI-A-1 has the kept EDID.
 -- errors
+== set-edid.sh --boot (status 1)
+-- errors
+Invalid OUTPUT: HDMI-A-1;reboot (like HDMI-A-1 or DP-1)
+To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+virtual-monitor-edid.service is off, so the next boots do not wait for the output.
+== set-edid.sh --boot (status 1)
+-- errors
+CASE/root/var/lib/virtual-monitor/edid.bin is not 256 bytes; it does not look like an EDID.
+To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+== set-edid.sh --boot (status 1)
+-- errors
+No EDID override for DP-1 after 30 s: its driver has no EDID override (NVIDIA's own modules, for one), or debugfs is off. Install the modes instead and reboot: virtual-monitor --install-edid --modes '...'
+To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+virtual-monitor-edid.service is off, so the next boots do not wait for the output.
+== set-edid.sh --boot (status 1)
+-- errors
+No EDID override for DP-1 after 30 s: its driver has no EDID override (NVIDIA's own modules, for one), or debugfs is off. Install the modes instead and reboot: virtual-monitor --install-edid --modes '...'
+To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+== set-edid.sh --boot (status 0)
+HDMI-A-1 has the kept EDID.
+-- errors
+== set-edid.sh --boot (status 1)
+-- errors
+No EDID override for DP-1 after 30 s: its driver has no EDID override (NVIDIA's own modules, for one), or debugfs is off. Install the modes instead and reboot: virtual-monitor --install-edid --modes '...'
+To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+virtual-monitor-edid.service is off, so the next boots do not wait for the output.
+== set-edid.sh --boot (status 0)
+HDMI-A-1 has the kept EDID.
+-- errors
+== set-edid.sh --boot (status 0)
+HDMI-A-1 has the kept EDID.
+-- errors
+== set-edid.sh --boot (status 1)
+-- errors
+The kernel refused the EDID for HDMI-A-1: kernel lockdown (Secure Boot turns it on in some distributions) refuses every write to debugfs. Install the modes instead and reboot: virtual-monitor --install-edid --modes '...'
+To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+virtual-monitor-edid.service is off, so the next boots do not wait for the output.
 == set-edid.sh --reset (status 0)
 No EDID kept: the installed one is in use.
 -- errors
@@ -96,8 +178,29 @@ The kept EDID is gone; the installed one comes back at the next boot.
 The kept EDID is gone; the installed one comes back at the next boot.
 -- errors
 == set-edid.sh --reset (status 0)
+The kernel refused to drop the EDID override of HDMI-A-1 now (kernel lockdown); with the kept EDID gone, the installed one comes back at the next boot.
+-- errors
+== set-edid.sh --reset (status 0)
+The kernel refused to drop the EDID override of HDMI-A-1 now; with the kept EDID gone, the installed one comes back at the next boot.
+-- errors
+== set-edid.sh --reset (status 0)
+The kernel refused to drop the EDID override of HDMI-A-1 now; with the kept EDID gone, the installed one comes back at the next boot.
+-- errors
+== set-edid.sh --reset (status 0)
 HDMI-A-1 is back to the installed EDID.
 -- errors
-== set-edid.sh --reset (status 1)
+== set-edid.sh --reset (status 0)
+HDMI-A-1 is back to the installed EDID.
 -- errors
-Invalid OUTPUT: HDMI-A-1;reboot (like HDMI-A-1 or DP-1)
+== set-edid.sh --reset (status 0)
+HDMI-A-1 is back to the installed EDID.
+-- errors
+== set-edid.sh --reset (status 0)
+HDMI-A-1 is back to the installed EDID.
+-- errors
+== set-edid.sh --reset (status 0)
+The kept EDID is gone; the installed one comes back at the next boot (the kept output, 'HDMI-A-1;reboot', is no output name).
+-- errors
+== set-edid.sh --reset (status 0)
+The kept EDID is gone; the installed one comes back at the next boot (the kept output, '', is no output name).
+-- errors

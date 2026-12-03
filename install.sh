@@ -11,7 +11,26 @@
 set -euo pipefail
 
 NAME="virtual-monitor"
-PROJECT_FOLDER="$(cd "$(dirname "$0")" && pwd)"
+
+# The folder with links resolved, and no doubled or trailing slash. cd -P resolves each link before
+# the .. after it, as the kernel and rm do: a plain cd drops "link/.." from the text first, and
+# lands elsewhere. CDPATH= keeps cd quiet: with an exported CDPATH it prints the folder, which pwd
+# prints again.
+physical() (
+    CDPATH= cd -P -- "$1" && pwd
+)
+
+# The folder of the script that runs, which the checks below keep out of what --uninstall and the
+# install delete. physical resolves the links among the folders of $0, but not a link to the file
+# itself: run as ~/bin/install.sh, a link to a checkout's install.sh, the folder would be ~/bin, and
+# the checkout would go unguarded. With bash -s (standard input) $0 is bash, and with bash <(...) a
+# pipe: no file of a folder. So $0 must be a file, and no link.
+PROJECT_FOLDER="$(physical "$(dirname "$0")")"
+[[ -f "$0" && ! -L "$0" ]] || { echo "Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input." >&2; exit 1; }
+
+REPOSITORY="https://gitlab.com/danie1net0/virtual-hdmi"
+# The system scripts in the repository, for the hints of --uninstall: the app folder is gone by then
+SCRIPTS_URL="$REPOSITORY/-/raw/master/scripts"
 
 # The launcher is named after the application id: Wayland docks find the icon of a window by its
 # application id, which GTK takes from the application id (APPLICATION_ID in virtual_monitor/window.py).
@@ -31,6 +50,7 @@ Usage: bash install.sh [options]
                     or cleanup of the old install.
   --skip-check      Do not check the app dependencies.
   --uninstall       Remove the app, icon, launcher, command and the resolution autostart.
+                    Turn automatic login off first: virtual-monitor --auto-login off
   --help, -h        Show this help.
 
 With no options, installs a copy in ~/.local/share/${NAME} and the command ~/.local/bin/${NAME}.
@@ -48,7 +68,7 @@ while [[ $# -gt 0 ]]; do
         --skip-check) SKIP_CHECK=1 ;;
         --uninstall) UNINSTALL=1 ;;
         --dest-dir)
-            [[ $# -ge 2 && "$2" != -* ]] || { echo "--dest-dir needs a path." >&2; exit 1; }
+            [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { echo "--dest-dir needs a path." >&2; exit 1; }
             DESTINATION="$2"
             shift
             ;;
@@ -75,7 +95,7 @@ xdg() (
 data_folder() {
     if [[ -n "$DESTINATION" ]]; then
         mkdir -p "$DESTINATION"
-        (cd "$DESTINATION" && pwd)
+        (CDPATH= cd -- "$DESTINATION" && pwd)
         return
     fi
 
@@ -99,6 +119,42 @@ LEGACY_LAUNCHER="$DATA/applications/$LEGACY_NAME.desktop"
 LEGACY_AUTOSTART="$CONFIGURATION_FOLDER/autostart/$LEGACY_AUTOSTART_NAME.desktop"
 LEGACY_MODE="$CONFIGURATION_FOLDER/$LEGACY_NAME/$LEGACY_MODE_FILE"
 MODE="$CONFIGURATION_FOLDER/$NAME/mode.json"
+
+# awk functions that escape the app's path, which comes through the environment: awk reads it as
+# it is, where & or \ would change a sed replacement or an awk -v value. escaped puts prefix before
+# each of characters in value. exec_argument follows the Desktop Entry spec: the path is a quoted
+# argument, where ", `, $ and \ take a backslash; then every \ of the value is doubled (string
+# escaping) and every % ("%%" is a literal %). shell_word is one /bin/sh word: in single quotes
+# (\047), each ' as '\''. virtual_monitor/choice.py escapes the Exec of its autostart the same way.
+ESCAPING='
+    function escaped(value, characters, prefix,    result, position, character) {
+        result = ""
+        for (position = 1; position <= length(value); position++) {
+            character = substr(value, position, 1)
+            if (index(characters, character)) {
+                result = result prefix
+            }
+            result = result character
+        }
+        return result
+    }
+    function exec_argument(value) {
+        return escaped(escaped("\"" escaped(value, "\"`$\\", "\\") "\"", "\\", "\\"), "%", "%")
+    }
+    function shell_word(value) {
+        return "\047" escaped(value, "\047", "\047\\\047") "\047"
+    }
+'
+
+# The Exec value of the launcher and the autostart: python3 and the app, escaped (ESCAPING)
+application_exec() {
+    APPLICATION_PATH="$APPLICATION_FOLDER/$NAME.py" awk "$ESCAPING"'BEGIN { print "python3 " exec_argument(ENVIRON["APPLICATION_PATH"]) }'
+}
+
+# The same for /bin/sh, in the virtual-monitor command
+application_command() {
+    APPLICATION_PATH="$APPLICATION_FOLDER/$NAME.py" awk "$ESCAPING"'BEGIN { print "python3 " shell_word(ENVIRON["APPLICATION_PATH"]) }'
+}
 
 # With --dest-dir the install is standalone: no ~/.local/bin command, and it leaves the user's
 # caches, autostart and old install alone
@@ -135,11 +191,13 @@ remove_command() {
     rm -f "$COMMAND"
 }
 
-# The virtual-monitor command: runs the app with its arguments, from any folder (user installs only)
+# The virtual-monitor command: runs the app with its arguments, from any folder (user installs only).
+# A link there (to a checkout, say) is removed first: > would write through it, into its target.
 install_command() {
     is_user_install || return 0
     mkdir -p "$(dirname "$COMMAND")"
-    printf '#!/bin/sh\nexec python3 "%s/%s.py" "$@"\n' "$APPLICATION_FOLDER" "$NAME" > "$COMMAND"
+    rm -f "$COMMAND"
+    printf '#!/bin/sh\nexec %s "$@"\n' "$(application_command)" > "$COMMAND"
     chmod 755 "$COMMAND"
     echo "Command installed: $COMMAND"
     warn_path
@@ -163,16 +221,31 @@ uninstall() {
     is_user_install && echo "Removed: $COMMAND"
     echo "The remembered resolution stays in $CONFIGURATION_FOLDER/$NAME; delete it if you no longer want it."
     echo "A size set with --size stays at every boot until: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset"
+    echo "Automatic login turned on with --auto-login stays on: anyone at the machine gets the desktop without a password. To turn it off:"
+    echo "  curl -fsSL $SCRIPTS_URL/auto-login.sh | sudo bash -s -- \$USER off"
+    echo "The EDID of --install-edid stays (in /lib/firmware/edid, the kernel parameters and the boot image); how to remove it: $SCRIPTS_URL/install-edid.sh (its header)"
     exit 0
 }
+
+GTK_CHECK='import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")'
+# The window uses Adw.AlertDialog (libadwaita 1.5), and SwitchRow, ToolbarView and NavigationView (1.4)
+ADWAITA_CHECK='import gi; gi.require_version("Adw", "1"); from gi.repository import Adw; raise SystemExit(Adw.get_minor_version() < 5)'
 
 check_dependencies() {
     [[ $SKIP_CHECK -eq 1 ]] && return 0
     command -v python3 >/dev/null || { echo "Missing python3." >&2; exit 1; }
 
-    if ! python3 -c 'import gi; gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")' 2>/dev/null; then
-        echo "GTK 4 or libadwaita for Python is missing. On Debian/Ubuntu/Armbian:" >&2
-        echo "  sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1" >&2
+    if ! python3 -c "$GTK_CHECK" 2>/dev/null; then
+        echo "GTK 4 or libadwaita for Python is missing. Install them with:" >&2
+        echo "  Debian, Ubuntu, Armbian: sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1" >&2
+        echo "  Fedora: sudo dnf install python3-gobject gtk4 libadwaita" >&2
+        echo "  Arch: sudo pacman -S python-gobject gtk4 libadwaita" >&2
+        exit 1
+    fi
+
+    if ! python3 -c "$ADWAITA_CHECK" 2>/dev/null; then
+        echo "The window needs libadwaita 1.5 or newer, and this system has an older one (Debian 12 has 1.2)." >&2
+        echo "Debian 13, Ubuntu 24.04, Fedora 40 and later have it. The command works without it: bash install.sh --skip-check" >&2
         exit 1
     fi
 
@@ -200,18 +273,42 @@ migrate_legacy() {
         echo "Migrated: $LEGACY_MODE -> $MODE"
     fi
 
-    # The old autostart sits in the same folder as the new one
+    # The old autostart sits in the same folder as the new one; a link there is removed, not written through
     [[ -e "$LEGACY_AUTOSTART" ]] || return 0
+    rm -f "$AUTOSTART"
     cat > "$AUTOSTART" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Virtual monitor (restore resolution)
-Exec=python3 "$APPLICATION_FOLDER/$NAME.py" --restore
+Exec=$(application_exec) --restore
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
 EOF
     echo "Autostart migrated: $AUTOSTART"
 }
+
+# A folder of the data folder that the install and --uninstall delete (NAME) cannot be inside this
+# folder nor contain it; DESCRIPTION names it in the message. Both compared as physical paths: a
+# trailing or doubled slash, or a link on the way (Silverblue's /home to /var/home, a --dest-dir
+# through a link), would hide the one in the other. The / of a folder that is / itself goes before
+# joining: //virtual-monitor and //* would match no path. The / of the pattern goes in its quotes:
+# bash 5.2 matches nothing with "${PROJECT_FOLDER%/}"/* when that is empty.
+refuse_project_in() (
+    folder="${PHYSICAL_DATA%/}/$1"
+    case "$folder/" in "${PROJECT_FOLDER%/}/"*) echo "$2 cannot be inside the project folder." >&2; exit 1 ;; esac
+    case "$PROJECT_FOLDER/" in "$folder"/*) echo "$2 cannot contain the project folder." >&2; exit 1 ;; esac
+)
+
+# The folder of the old install goes too, on user installs (remove_legacy)
+refuse_project_in_legacy() {
+    is_user_install || return 0
+    refuse_project_in "$LEGACY_NAME" "The old install folder ($LEGACY_NAME), which the install removes,"
+}
+
+mkdir -p "$DATA"
+PHYSICAL_DATA="$(physical "$DATA")"
+refuse_project_in "$NAME" "Destination"
+refuse_project_in_legacy
 
 if [[ $UNINSTALL -eq 1 ]]; then
     uninstall
@@ -226,13 +323,8 @@ for project_file in "${FILES[@]}" "assets/$NAME.png" "data/$NAME.desktop"; do
     [[ -f "$PROJECT_FOLDER/$project_file" ]] || { echo "Missing file: $project_file" >&2; exit 1; }
 done
 
-# The destination cannot be inside this folder nor contain it
-case "$APPLICATION_FOLDER/" in "$PROJECT_FOLDER"/*) echo "Destination cannot be inside the project folder." >&2; exit 1 ;; esac
-case "$PROJECT_FOLDER/" in "$APPLICATION_FOLDER"/*) echo "Destination cannot contain the project folder." >&2; exit 1 ;; esac
-
 check_dependencies
 
-mkdir -p "$DATA"
 STAGING="$(mktemp -d "$DATA/.${NAME}-install-XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 
@@ -244,8 +336,13 @@ done
 
 install -m 644 "$PROJECT_FOLDER/assets/$NAME.png" "$STAGING/icon.png"
 
-sed -E "s#^Exec=.*#Exec=python3 \"$APPLICATION_FOLDER/$NAME.py\"#; s#^Icon=.*#Icon=$ICON#" \
-    "$PROJECT_FOLDER/data/$NAME.desktop" > "$STAGING/launcher.desktop"
+# Exec and Icon point to this install, escaped as the Desktop Entry spec asks (ESCAPING): Icon is a
+# string, where every \ is doubled
+EXEC="$(application_exec)" ICON_PATH="$ICON" awk "$ESCAPING"'
+    /^Exec=/ { print "Exec=" ENVIRON["EXEC"]; next }
+    /^Icon=/ { print "Icon=" escaped(ENVIRON["ICON_PATH"], "\\", "\\"); next }
+    { print }
+' "$PROJECT_FOLDER/data/$NAME.desktop" > "$STAGING/launcher.desktop"
 chmod 644 "$STAGING/launcher.desktop"
 
 mkdir -p "$(dirname "$ICON")" "$(dirname "$LAUNCHER")"

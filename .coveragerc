@@ -1,11 +1,19 @@
 [run]
 branch = True
-include =
-    virtual_monitor/*
-    virtual-monitor.py
-    tests/shell/shell_coverage.py
-    tests/mutation/*
+# Every Python file in these folders is measured, also one that no test imports (it counts as 0%).
+# A subfolder counts only when it is a package, so the folders are listed one by one; the project
+# folder (.) is for virtual-monitor.py. The report leaves the tests out.
+source =
+    .
+    virtual_monitor
+    tests/mutation
+    tests/shell
 
 [report]
+include =
+    virtual-monitor.py
+    virtual_monitor/*
+    tests/mutation/*
+    tests/shell/*
 show_missing = True
 fail_under = 100

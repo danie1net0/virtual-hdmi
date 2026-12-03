@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Measures coverage: Python with coverage.py (lines and branches, .coveragerc requires 100%)
-# and shell scripts through xtrace (lines; needs bash 4.1+ and a regular user).
+# Measures coverage: Python with coverage.py (lines and branches; .coveragerc requires 100%, and a
+# source that no test imports counts as 0%) and shell scripts through xtrace (lines; needs bash 4.1+
+# and a regular user).
 #
 #   bash tests/coverage.sh
 #
@@ -9,7 +10,7 @@
 #       bash -c 'pip -q install --user coverage && bash tests/coverage.sh'
 
 set -uo pipefail
-cd "$(dirname "$0")/.." || exit 1
+CDPATH= cd -- "$(dirname "$0")/.." > /dev/null || exit 1
 
 failures=0
 DATA="$(mktemp -d)"
@@ -22,7 +23,11 @@ python_coverage() {
         return
     fi
 
-    python3 -m coverage run --data-file="$DATA/python" -m unittest discover -s tests -t . 2> /dev/null || failures=$((failures + 1))
+    if ! python3 -m coverage run --data-file="$DATA/python" -m unittest discover -s tests -t . 2> "$DATA/unittest"; then
+        cat "$DATA/unittest"
+        failures=$((failures + 1))
+    fi
+
     python3 -m coverage report --data-file="$DATA/python" || failures=$((failures + 1))
 }
 

@@ -8,6 +8,7 @@ Usage: bash install.sh [options]
                     or cleanup of the old install.
   --skip-check      Do not check the app dependencies.
   --uninstall       Remove the app, icon, launcher, command and the resolution autostart.
+                    Turn automatic login off first: virtual-monitor --auto-login off
   --help, -h        Show this help.
 
 With no options, installs a copy in ~/.local/share/virtual-monitor and the command ~/.local/bin/virtual-monitor.
@@ -23,6 +24,7 @@ Usage: bash install.sh [options]
                     or cleanup of the old install.
   --skip-check      Do not check the app dependencies.
   --uninstall       Remove the app, icon, launcher, command and the resolution autostart.
+                    Turn automatic login off first: virtual-monitor --auto-login off
   --help, -h        Show this help.
 
 With no options, installs a copy in ~/.local/share/virtual-monitor and the command ~/.local/bin/virtual-monitor.
@@ -37,9 +39,20 @@ Unknown option: --nothing. Use --help.
 == install.sh --dest-dir --dev (status 1)
 -- errors
 --dest-dir needs a path.
+== install.sh --dest-dir  (status 1)
+-- errors
+--dest-dir needs a path.
 == install.sh (status 1)
 -- errors
 Run without sudo to install for your user.
+== install.sh (status 0)
+Command installed: CASE/home/.local/bin/virtual-monitor
+CASE/home/.local/bin is not in PATH yet: log in again, or run it as CASE/home/.local/bin/virtual-monitor
+App installed: CASE/home/.local/share/virtual-monitor
+Icon installed: CASE/home/.local/share/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/home/.local/share/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors
 == install.sh (status 0)
 Command installed: CASE/home/.local/bin/virtual-monitor
 CASE/home/.local/bin is not in PATH yet: log in again, or run it as CASE/home/.local/bin/virtual-monitor
@@ -111,6 +124,24 @@ Open it from the menu (Virtual monitor), or run virtual-monitor --help in a term
 Autostart migrated: CASE/home/.config/autostart/virtual-monitor-restore.desktop
 Command installed: CASE/home/.local/bin/virtual-monitor
 CASE/home/.local/bin is not in PATH yet: log in again, or run it as CASE/home/.local/bin/virtual-monitor
+App installed: CASE/R&D #1 \ say "hi" `x` $HOME 50% it's/virtual-monitor
+Icon installed: CASE/R&D #1 \ say "hi" `x` $HOME 50% it's/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/R&D #1 \ say "hi" `x` $HOME 50% it's/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors
+== install.sh (status 0)
+Autostart migrated: CASE/home/.config/autostart/virtual-monitor-restore.desktop
+Command installed: CASE/home/.local/bin/virtual-monitor
+CASE/home/.local/bin is not in PATH yet: log in again, or run it as CASE/home/.local/bin/virtual-monitor
+App installed: CASE/home/.local/share/virtual-monitor
+Icon installed: CASE/home/.local/share/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/home/.local/share/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors
+== install.sh (status 0)
+Autostart migrated: CASE/home/.config/autostart/virtual-monitor-restore.desktop
+Command installed: CASE/home/.local/bin/virtual-monitor
+CASE/home/.local/bin is not in PATH yet: log in again, or run it as CASE/home/.local/bin/virtual-monitor
 App installed: CASE/home/.local/share/virtual-monitor
 Icon installed: CASE/home/.local/share/icons/hicolor/512x512/apps/virtual-monitor.png
 Launcher installed: CASE/home/.local/share/applications/br.app.VirtualMonitor.desktop
@@ -143,8 +174,14 @@ Open it from the menu (Virtual monitor), or run virtual-monitor --help in a term
 -- errors
 == install.sh (status 1)
 -- errors
-GTK 4 or libadwaita for Python is missing. On Debian/Ubuntu/Armbian:
-  sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+GTK 4 or libadwaita for Python is missing. Install them with:
+  Debian, Ubuntu, Armbian: sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+  Fedora: sudo dnf install python3-gobject gtk4 libadwaita
+  Arch: sudo pacman -S python-gobject gtk4 libadwaita
+== install.sh (status 1)
+-- errors
+The window needs libadwaita 1.5 or newer, and this system has an older one (Debian 12 has 1.2).
+Debian 13, Ubuntu 24.04, Fedora 40 and later have it. The command works without it: bash install.sh --skip-check
 == install.sh (status 1)
 -- errors
 Missing python3.
@@ -171,6 +208,24 @@ Icon installed: CASE/destination/icons/hicolor/512x512/apps/virtual-monitor.png
 Launcher installed: CASE/destination/applications/br.app.VirtualMonitor.desktop
 Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
 -- errors
+== install.sh --skip-check --dest-dir CASE/R&D #1 \ data (status 0)
+App installed: CASE/R&D #1 \ data/virtual-monitor
+Icon installed: CASE/R&D #1 \ data/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/R&D #1 \ data/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors
+== install.sh --skip-check --dest-dir CASE/say "hi" `x` $HOME 50% (status 0)
+App installed: CASE/say "hi" `x` $HOME 50%/virtual-monitor
+Icon installed: CASE/say "hi" `x` $HOME 50%/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/say "hi" `x` $HOME 50%/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors
+== install.sh --skip-check --dest-dir relative (status 0)
+App installed: CASE/relative/virtual-monitor
+Icon installed: CASE/relative/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/relative/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors
 == install.sh --skip-check --dest-dir relative (status 0)
 App installed: CASE/relative/virtual-monitor
 Icon installed: CASE/relative/icons/hicolor/512x512/apps/virtual-monitor.png
@@ -189,12 +244,158 @@ Icon installed: CASE/linked/icons/hicolor/512x512/apps/virtual-monitor.png
 Launcher installed: CASE/linked/applications/br.app.VirtualMonitor.desktop
 Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
 -- errors
-== install.sh --skip-check --dest-dir CASE/project/out (status 1)
+== install.sh --skip-check --dev --dest-dir CASE/linked (status 0)
+App installed: CASE/linked/virtual-monitor
+Icon installed: CASE/linked/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/linked/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors
+== install.sh --skip-check --dest-dir CASE/clone/out (status 1)
 -- errors
 Destination cannot be inside the project folder.
 == install.sh --skip-check --dest-dir CASE/outside (status 1)
 -- errors
 Destination cannot contain the project folder.
+== install.sh --uninstall --dest-dir CASE/outside (status 1)
+-- errors
+Destination cannot contain the project folder.
+== install.sh --uninstall --dest-dir CASE/clone/out (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check --dest-dir CASE/destination-link (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check --dest-dir CASE/destination (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check --dest-dir CASE/outside-link (status 1)
+-- errors
+Destination cannot contain the project folder.
+== install.sh --skip-check (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check --dest-dir CASE/root-link (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check --dest-dir CASE/root-link (status 1)
+-- errors
+Destination cannot contain the project folder.
+== install.sh --skip-check --dest-dir CASE/out-link (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --skip-check (status 1)
+-- errors
+The old install folder (monitor-virtual), which the install removes, cannot be inside the project folder.
+== install.sh --skip-check (status 1)
+-- errors
+The old install folder (monitor-virtual), which the install removes, cannot contain the project folder.
+== install.sh --skip-check --dest-dir CASE/destination (status 0)
+App installed: CASE/destination/virtual-monitor
+Icon installed: CASE/destination/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/destination/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors
+== install.sh --uninstall (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --uninstall (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --uninstall (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --uninstall (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --uninstall --dest-dir CASE/destination-link (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --uninstall --dest-dir CASE/destination (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --uninstall --dest-dir CASE/outside-link (status 1)
+-- errors
+Destination cannot contain the project folder.
+== install.sh --uninstall (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --uninstall (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --uninstall --dest-dir CASE/root-link (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --uninstall --dest-dir CASE/root-link (status 1)
+-- errors
+Destination cannot contain the project folder.
+== install.sh --uninstall --dest-dir CASE/out-link (status 1)
+-- errors
+Destination cannot be inside the project folder.
+== install.sh --uninstall (status 1)
+-- errors
+The old install folder (monitor-virtual), which the install removes, cannot be inside the project folder.
+== install.sh --uninstall (status 1)
+-- errors
+The old install folder (monitor-virtual), which the install removes, cannot contain the project folder.
+== install.sh --uninstall --dest-dir CASE/destination (status 0)
+Removed: CASE/destination/virtual-monitor, CASE/destination/icons/hicolor/512x512/apps/virtual-monitor.png, CASE/destination/applications/br.app.VirtualMonitor.desktop
+The remembered resolution stays in CASE/home/.config/virtual-monitor; delete it if you no longer want it.
+A size set with --size stays at every boot until: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+Automatic login turned on with --auto-login stays on: anyone at the machine gets the desktop without a password. To turn it off:
+  curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/scripts/auto-login.sh | sudo bash -s -- $USER off
+The EDID of --install-edid stays (in /lib/firmware/edid, the kernel parameters and the boot image); how to remove it: https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/scripts/install-edid.sh (its header)
+-- errors
+== install.sh --skip-check --dest-dir CASE/home/share (status 0)
+App installed: CASE/home/share/virtual-monitor
+Icon installed: CASE/home/share/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/home/share/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors
+== install.sh --skip-check --dev --dest-dir CASE/home/share (status 0)
+App installed: CASE/home/share/virtual-monitor
+Icon installed: CASE/home/share/icons/hicolor/512x512/apps/virtual-monitor.png
+Launcher installed: CASE/home/share/applications/br.app.VirtualMonitor.desktop
+Open it from the menu (Virtual monitor), or run virtual-monitor --help in a terminal.
+-- errors
+== install.sh --skip-check (status 1)
+-- errors
+Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
+== install-virtual-monitor --skip-check (status 1)
+-- errors
+Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
+== bash -s -- --skip-check < install.sh (status 1)
+-- errors
+Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
+== bash <(cat install.sh) --skip-check (status 1)
+-- errors
+Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
+== install.sh --uninstall (status 1)
+-- errors
+Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
+== install-virtual-monitor --uninstall (status 1)
+-- errors
+Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
+== bash -s -- --uninstall < install.sh (status 1)
+-- errors
+Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
+== bash <(cat install.sh) --uninstall (status 1)
+-- errors
+Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
 == install.sh --skip-check (status 1)
 -- errors
 Missing file: assets/virtual-monitor.png
@@ -222,12 +423,18 @@ Removed: CASE/home/.local/share/virtual-monitor, CASE/home/.local/share/icons/hi
 Removed: CASE/home/.local/bin/virtual-monitor
 The remembered resolution stays in CASE/home/.config/virtual-monitor; delete it if you no longer want it.
 A size set with --size stays at every boot until: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+Automatic login turned on with --auto-login stays on: anyone at the machine gets the desktop without a password. To turn it off:
+  curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/scripts/auto-login.sh | sudo bash -s -- $USER off
+The EDID of --install-edid stays (in /lib/firmware/edid, the kernel parameters and the boot image); how to remove it: https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/scripts/install-edid.sh (its header)
 -- errors
 == install.sh --uninstall (status 0)
 Removed: CASE/home/.local/share/virtual-monitor, CASE/home/.local/share/icons/hicolor/512x512/apps/virtual-monitor.png, CASE/home/.local/share/applications/br.app.VirtualMonitor.desktop
 Removed: CASE/home/.local/bin/virtual-monitor
 The remembered resolution stays in CASE/home/.config/virtual-monitor; delete it if you no longer want it.
 A size set with --size stays at every boot until: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+Automatic login turned on with --auto-login stays on: anyone at the machine gets the desktop without a password. To turn it off:
+  curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/scripts/auto-login.sh | sudo bash -s -- $USER off
+The EDID of --install-edid stays (in /lib/firmware/edid, the kernel parameters and the boot image); how to remove it: https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/scripts/install-edid.sh (its header)
 -- errors
 == install.sh --skip-check --dest-dir CASE/destination (status 0)
 App installed: CASE/destination/virtual-monitor
@@ -239,6 +446,9 @@ Open it from the menu (Virtual monitor), or run virtual-monitor --help in a term
 Removed: CASE/destination/virtual-monitor, CASE/destination/icons/hicolor/512x512/apps/virtual-monitor.png, CASE/destination/applications/br.app.VirtualMonitor.desktop
 The remembered resolution stays in CASE/home/.config/virtual-monitor; delete it if you no longer want it.
 A size set with --size stays at every boot until: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+Automatic login turned on with --auto-login stays on: anyone at the machine gets the desktop without a password. To turn it off:
+  curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/scripts/auto-login.sh | sudo bash -s -- $USER off
+The EDID of --install-edid stays (in /lib/firmware/edid, the kernel parameters and the boot image); how to remove it: https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/scripts/install-edid.sh (its header)
 -- errors
 == install.sh --skip-check (status 0)
 Command installed: CASE/home/.local/bin/virtual-monitor
@@ -269,6 +479,9 @@ Open it from the menu (Virtual monitor), or run virtual-monitor --help in a term
 Removed: CASE/elsewhere/virtual-monitor, CASE/elsewhere/icons/hicolor/512x512/apps/virtual-monitor.png, CASE/elsewhere/applications/br.app.VirtualMonitor.desktop
 The remembered resolution stays in CASE/home/.config/virtual-monitor; delete it if you no longer want it.
 A size set with --size stays at every boot until: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+Automatic login turned on with --auto-login stays on: anyone at the machine gets the desktop without a password. To turn it off:
+  curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/scripts/auto-login.sh | sudo bash -s -- $USER off
+The EDID of --install-edid stays (in /lib/firmware/edid, the kernel parameters and the boot image); how to remove it: https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/scripts/install-edid.sh (its header)
 -- errors
 == install.sh --skip-check (status 1)
 -- errors

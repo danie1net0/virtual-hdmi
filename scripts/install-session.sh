@@ -17,7 +17,11 @@ set -euo pipefail
 
 [[ "$(id -u)" -eq 0 ]] || { echo "Run with sudo." >&2; exit 1; }
 
-SCRIPT_FOLDER="$(cd "$(dirname "$0")" && pwd)"
+# The folder of the script that runs, with links resolved as the kernel did to open it: cd -P
+# resolves each link before the .. after it, where a plain cd drops "link/.." from the text first and
+# lands elsewhere. CDPATH= keeps cd quiet: with an exported CDPATH it prints the folder, which pwd
+# prints again.
+SCRIPT_FOLDER="$(CDPATH= cd -P -- "$(dirname "$0")" && pwd)"
 ROOT="${ROOT:-}"
 SCRIPT="/usr/local/sbin/keep-session.sh"
 SERVICE="$ROOT/etc/systemd/system/keep-session.service"
@@ -27,11 +31,12 @@ mkdir -p "$ROOT/usr/local/sbin" "$(dirname "$SERVICE")"
 install -m 755 "$SCRIPT_FOLDER/keep-session.sh" "$ROOT$SCRIPT"
 
 echo "==> Creating the keep-session.service service"
+# After= without Wants=: the service waits for GDM but does not start it, so a machine that
+# install-xfce.sh moved to LightDM gets no second display manager on seat0
 cat > "$SERVICE" <<EOF
 [Unit]
 Description=Keeps the GDM auto-login session active
 After=gdm.service
-Wants=gdm.service
 
 [Service]
 Type=simple

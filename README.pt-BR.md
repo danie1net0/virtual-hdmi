@@ -39,7 +39,8 @@ curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/get.sh | bash
 ```
 
 Isso coloca o **Virtual monitor** no menu de apps e o comando `virtual-monitor` em
-`~/.local/bin`, sem sudo. Rode a mesma linha para atualizar; acrescente `-s -- --uninstall` depois
+`~/.local/bin`, sem sudo. A janela precisa da libadwaita 1.5 ou mais nova (Debian 13, Ubuntu 24.04,
+Fedora 40 ou depois). Rode a mesma linha para atualizar; acrescente `-s -- --uninstall` depois
 de `bash` para remover, ou `VERSION=v0.7.0` antes de `bash` para fixar uma versão
 ([CHANGELOG.md](CHANGELOG.md)). Num clone, `bash install.sh` faz o mesmo (`--help` lista as
 opções).
@@ -55,13 +56,14 @@ sudo reboot
 ```
 
 O `--auto-login` faz o gerenciador de login (GDM, SDDM, LightDM ou greetd/COSMIC) abrir a sua sessão
-do desktop no boot, já que não há ninguém para fazer o login; `--auto-login off` desfaz. Quem
-estiver na máquina passa a entrar no desktop sem senha, e o acesso remoto continua com a senha dele.
-Encerrar a sessão a fecha até o próximo boot: feche só a janela do acesso remoto ou abra a sessão
-de novo com `sudo systemctl restart display-manager` (no greetd, antes `sudo rm -f /run/greetd.run`).
+do desktop no boot, já que não há ninguém para fazer o login (o greetd não inicia servidor X, então
+precisa do COSMIC ou de uma sessão Wayland); `--auto-login off` desfaz. Quem estiver na máquina
+passa a entrar no desktop sem senha, e o acesso remoto continua com a senha dele. Encerrar a sessão
+a fecha até o próximo boot: feche só a janela do acesso remoto ou abra a sessão de novo com
+`sudo systemctl restart display-manager` (no greetd, antes `sudo rm -f /run/greetd.run`).
 
 Ele escolhe uma saída livre (HDMI primeiro, depois DisplayPort), gera o EDID dos modos padrão e
-pede o sudo para colocá-lo no boot. A janela faz o mesmo pelo botão **Install** da página **Virtual
+pede o sudo (ou o doas) para colocá-lo no boot. A janela faz o mesmo pelo botão **Install** da página **Virtual
 EDID**, onde dá para mudar os modos. Acrescente `--output DP-1` para escolher a saída, ou
 `--modes '2560x1440 1920x1080'` para outras resoluções.
 
@@ -82,9 +84,10 @@ muda a escala, pelo DPI das fontes).
 Para qualquer outro tamanho, como a tela do computador de onde você conecta, digite-o em **Other
 size** (`2880x1800` para um MacBook de 15"). Um tamanho que a saída não lista ganha um EDID novo
 na hora, sem reboot: a saída desliga por dois segundos e volta com ele, e ele fica em todo boot.
-Isso precisa de um driver que deixe trocar o EDID do kernel (não com o lockdown do kernel, nem
-com os módulos próprios da NVIDIA); nesses casos, ponha o tamanho em `--modes` e reinicie. O
-cabeçalho de [scripts/set-edid.sh](scripts/set-edid.sh) diz como voltar ao EDID instalado.
+Isso precisa de um driver que deixe trocar o EDID do kernel (não os módulos próprios da NVIDIA)
+e de um kernel sem lockdown, que recusa a troca (o Secure Boot o liga em algumas distribuições);
+nesses casos, ponha o tamanho em `--modes` e reinicie. O cabeçalho de
+[scripts/set-edid.sh](scripts/set-edid.sh) diz como voltar ao EDID instalado.
 
 Ou use o terminal (num clone, `python3 virtual-monitor.py` faz o mesmo):
 
@@ -93,12 +96,16 @@ virtual-monitor --list                           # saídas e modos
 virtual-monitor --apply 2560x1080@59.98          # troca e lembra
 virtual-monitor --apply 1920x1080@60.00 --temp   # só troca
 virtual-monitor --next                           # próximo modo, para um atalho de teclado
-virtual-monitor --size 2880x1800                 # qualquer tamanho; um novo ganha EDID novo (sudo)
+virtual-monitor --size 2880x1800                 # qualquer tamanho; um novo ganha EDID novo (sudo ou doas)
 virtual-monitor --scale 1.25                     # modo atual em 125%
 ```
 
-Funciona no GNOME, KDE Plasma, COSMIC (Pop!_OS), compositores que o `wlr-randr` controla (sway,
-Hyprland, niri...) e X11 (XFCE, MATE, i3). O app usa o primeiro deles que responde; se nenhum
+A resolução lembrada volta no login por uma entrada de autostart XDG. Gerenciadores de janela que
+não as rodam (sway, Hyprland, i3...) precisam de `virtual-monitor --restore` na própria configuração
+de início.
+
+Funciona no GNOME, COSMIC (Pop!_OS), compositores que o `wlr-randr` controla (sway, Hyprland,
+niri...), KDE Plasma e X11 (XFCE, MATE, i3). O app usa o primeiro deles que responde; se nenhum
 responde, o `--list` diz por que cada um falhou. Ele acha a sessão do desktop sozinho, então
 funciona também pelo SSH enquanto você está logado no desktop.
 
@@ -129,7 +136,7 @@ sudo bash scripts/install-xfce.sh [usuário]   # XFCE + LightDM com login autom�
 sudo bash scripts/install-session.sh          # impede o GDM de tomar o seat de volta
 ```
 
-O GNOME continua instalado. Para voltar: `sudo systemctl enable gdm3.service && sudo reboot`.
+O GNOME continua instalado. Para voltar, escolha gdm3 em `sudo dpkg-reconfigure gdm3` e depois `sudo reboot`.
 
 </details>
 

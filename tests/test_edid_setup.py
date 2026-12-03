@@ -1,4 +1,8 @@
+import os
+import subprocess
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -100,16 +104,51 @@ class OutputsTest(DrmTestCase):
 class InstallTest(unittest.TestCase):
     def test_write_edid_generates_the_modes(self):
         path = edid_setup.write_edid(["1920x1080@148.5"])
-        self.addCleanup(path.parent.rmdir)
-        self.addCleanup(path.unlink)
+        self.addCleanup(edid_setup.remove_edids)
 
         self.assertEqual(path.name, "virtual-monitor.bin")
         self.assertTrue(path.parent.name.startswith("edid-"))
         self.assertEqual(path.read_bytes(), edid.generate(["1920x1080@148.5"])[1])
 
     def test_write_edid_refuses_invalid_modes(self):
-        with self.assertRaises(edid.EdidError):
+        with mock.patch("tempfile.mkdtemp") as make_folder, self.assertRaises(edid.EdidError):
             edid_setup.write_edid(["nope"])
+
+        make_folder.assert_not_called()
+        self.assertEqual(edid_setup.EDID_FOLDERS, [])
+
+    def test_remove_edids_removes_every_file_written_and_its_folder(self):
+        paths = [edid_setup.write_edid(["1920x1080@148.5"]), edid_setup.write_edid(["2880x1800"])]
+        self.addCleanup(edid_setup.remove_edids)
+        self.assertEqual(edid_setup.EDID_FOLDERS, [path.parent for path in paths])
+
+        edid_setup.remove_edids()
+
+        self.assertEqual([path.parent.exists() for path in paths], [False, False])
+        self.assertEqual(edid_setup.EDID_FOLDERS, [])
+
+    def test_remove_edids_skips_a_folder_already_gone(self):
+        first, second = edid_setup.write_edid(["1920x1080@148.5"]), edid_setup.write_edid(["2880x1800"])
+        self.addCleanup(edid_setup.remove_edids)
+        first.unlink()
+        first.parent.rmdir()
+
+        edid_setup.remove_edids()
+
+        self.assertFalse(second.parent.exists())
+        self.assertEqual(edid_setup.EDID_FOLDERS, [])
+
+    def test_the_terminal_leaves_no_edid_file_behind(self):
+        # The terminal runs the script and exits: the file goes at exit
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        code = "from virtual_monitor import edid_setup; print(edid_setup.write_edid(['1920x1080@148.5']))"
+        environment = {**os.environ, "TMPDIR": folder.name}
+        printed = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=environment, capture_output=True, text=True, check=True)
+
+        written = Path(printed.stdout.strip())
+        self.assertEqual(written.parent.parent, Path(folder.name))
+        self.assertEqual(list(Path(folder.name).iterdir()), [])
 
     def test_install_command(self):
         script = str(ROOT / "scripts" / "install-edid.sh")
@@ -141,7 +180,26 @@ class ModesBackend(displays.Backend):
 
         return {"HDMI-1": answer}
 
-    def apply(self, change, persistent):
+    def apply(self, change):
+        raise AssertionError("not used")
+
+
+class OutputsBackend(displays.Backend):
+    """Lists outputs, each with its modes, and the ones with the virtual monitor's EDID."""
+
+    name = "Fake (test)"
+
+    def __init__(self, outputs, virtual=()):
+        self.listed = outputs
+        self.virtual = list(virtual)
+
+    def outputs(self):
+        return self.listed
+
+    def edid_connectors(self):
+        return self.virtual
+
+    def apply(self, change):
         raise AssertionError("not used")
 
 
@@ -154,8 +212,8 @@ class CustomSizeTest(unittest.TestCase):
 
     def test_custom_modes_drop_the_default_of_the_same_size(self):
         self.assertEqual(
-            self.custom_modes("3440x1440@350"),
-            ["3440x1440@350", "2560x1080@216", "3008x1260@241.5", "2360x1640@297"],
+            self.custom_modes("3440x1440@330"),
+            ["3440x1440@330", "2560x1080@216", "3008x1260@241.5", "2360x1640@297"],
         )
 
     def test_custom_modes_keep_a_default_of_the_same_width_only(self):
@@ -186,7 +244,7 @@ class CustomSizeTest(unittest.TestCase):
 
     def test_listed_mode_with_a_clock_or_rate_needs_a_new_edid(self):
         modes = [listed(2880, 1800, 56.3)]
-        self.assertIsNone(self.listed_mode(modes, "2880x1800@350"))
+        self.assertIsNone(self.listed_mode(modes, "2880x1800@330"))
         self.assertIsNone(self.listed_mode(modes, "2880x1800:50"))
 
     def test_listed_modes_while_the_output_is_away(self):
@@ -197,28 +255,95 @@ class CustomSizeTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             edid_setup.listed_modes(ModesBackend(RuntimeError("bug")), "HDMI-1")
 
+    def test_listing_tells_modes_apart_by_id_size_and_rate_in_order(self):
+        modes = [displays.Mode("1", 1920, 1080, 60.0, True, True), displays.Mode("2", 2560, 1080, 50.0, False, False, (1.0, 2.0))]
+        self.assertEqual(edid_setup.listing(modes), [("1", 1920, 1080, 60.0), ("2", 2560, 1080, 50.0)])
+
+    def test_listing_leaves_out_which_mode_is_current(self):
+        before = [displays.Mode("1", 1920, 1080, 60.0, True, True), displays.Mode("2", 2560, 1080, 50.0, False, False)]
+        after = [displays.Mode("1", 1920, 1080, 60.0, False, True), displays.Mode("2", 2560, 1080, 50.0, True, False)]
+        self.assertEqual(edid_setup.listing(before), edid_setup.listing(after))
+
+    def test_same_rate_takes_the_rounding_of_the_display_tools(self):
+        timing = types.SimpleNamespace(width=2560, height=1080, refresh=50.0)
+        for refresh, expected in ((50.0, True), (50.25, True), (49.75, True), (50.5, False), (49.5, False), (60.0, False)):
+            with self.subTest(refresh=refresh):
+                self.assertIs(edid_setup.same_rate(listed(2560, 1080, refresh), timing), expected)
+
+    def test_new_size_mode_waits_for_the_listing_to_change(self):
+        """Until the desktop reads the new EDID it lists the old modes, whose mode of the size may have another rate."""
+        timing = edid.parse_mode("2560x1080:50")
+        old = [listed(1920, 1080, 60.0), listed(2560, 1080, 60.0)]
+        new = [listed(2560, 1080, 49.99), listed(1920, 1080, 60.0)]
+        before = edid_setup.listing(old)
+
+        self.assertIsNone(edid_setup.new_size_mode(old, timing, before, False))
+        self.assertIsNone(edid_setup.new_size_mode(old, timing, before, True))
+        self.assertIsNone(edid_setup.new_size_mode([], timing, before, False))
+        self.assertEqual(edid_setup.new_size_mode(new, timing, before, False), new[0])
+        self.assertEqual(edid_setup.new_size_mode(new, timing, before, True), new[0])
+
+    def test_new_size_mode_takes_the_same_modes_at_the_last_check(self):
+        """A new EDID with the same modes as the old one leaves the listing as it was."""
+        timing = edid.parse_mode("2560x1080:50")
+        modes = [listed(2560, 1080, 49.99), listed(1920, 1080, 60.0)]
+        before = edid_setup.listing(modes)
+
+        self.assertIsNone(edid_setup.new_size_mode(modes, timing, before, False))
+        self.assertEqual(edid_setup.new_size_mode(modes, timing, before, True), modes[0])
+
+    def test_new_size_mode_needs_the_rate_of_the_timing(self):
+        timing = edid.parse_mode("2560x1080:50")
+        modes = [listed(2560, 1080, 60.0)]
+
+        self.assertIsNone(edid_setup.new_size_mode(modes, timing, [], False))
+        self.assertIsNone(edid_setup.new_size_mode(modes, timing, [], True))
+
     def test_wait_for_size_checks_until_the_desktop_lists_it(self):
         wanted = listed(2880, 1800, 56.3)
         backend = ModesBackend([listed(1920, 1080, 60.0)], displays.DisplayError("gone"), [listed(1920, 1080, 60.0), wanted])
         with mock.patch.object(edid_setup.time, "sleep") as sleep:
-            found = edid_setup.wait_for_size(backend, "HDMI-1", edid.parse_mode("2880x1800"))
+            found = edid_setup.wait_for_size(backend, "HDMI-1", edid.parse_mode("2880x1800"), edid_setup.listing([listed(1920, 1080, 60.0)]))
 
         self.assertEqual(found, wanted)
         self.assertEqual(sleep.call_args_list, [mock.call(0.5), mock.call(0.5)])
 
-    def test_wait_for_size_gives_up(self):
-        backend = ModesBackend([listed(1920, 1080, 60.0)])
+    def test_wait_for_size_ignores_the_mode_of_the_size_listed_before(self):
+        """--size 2560x1080:50 on an output that lists 2560x1080 at 60 Hz: the old mode is not the new one."""
+        old = [listed(2560, 1080, 60.0), listed(1920, 1080, 60.0)]
+        wanted = listed(2560, 1080, 49.99)
+        backend = ModesBackend(old, old, displays.DisplayError("gone"), [wanted, listed(1920, 1080, 60.0)])
         with mock.patch.object(edid_setup.time, "sleep") as sleep:
-            found = edid_setup.wait_for_size(backend, "HDMI-1", edid.parse_mode("2880x1800"))
+            found = edid_setup.wait_for_size(backend, "HDMI-1", edid.parse_mode("2560x1080:50"), edid_setup.listing(old))
+
+        self.assertEqual(found, wanted)
+        self.assertEqual(backend.calls, 4)
+        self.assertEqual(sleep.call_count, 3)
+
+    def test_wait_for_size_takes_the_same_modes_only_at_the_last_check(self):
+        modes = [listed(2560, 1080, 49.99), listed(1920, 1080, 60.0)]
+        backend = ModesBackend(modes)
+        with mock.patch.object(edid_setup.time, "sleep") as sleep:
+            found = edid_setup.wait_for_size(backend, "HDMI-1", edid.parse_mode("2560x1080:50"), edid_setup.listing(modes))
+
+        self.assertEqual(found, modes[0])
+        self.assertEqual(backend.calls, 20)
+        self.assertEqual(sleep.call_count, 19)
+
+    def test_wait_for_size_gives_up(self):
+        old = [listed(2560, 1080, 60.0)]
+        backend = ModesBackend(old)
+        with mock.patch.object(edid_setup.time, "sleep") as sleep:
+            found = edid_setup.wait_for_size(backend, "HDMI-1", edid.parse_mode("2560x1080:50"), edid_setup.listing(old))
 
         self.assertIsNone(found)
         self.assertEqual(backend.calls, 20)
-        self.assertEqual(sleep.call_count, 19)
+        self.assertEqual(sleep.call_args_list, [mock.call(0.5)] * 19)
 
     def test_wait_for_size_does_not_sleep_when_listed_at_once(self):
         wanted = listed(2880, 1800, 56.3)
         with mock.patch.object(edid_setup.time, "sleep") as sleep:
-            found = edid_setup.wait_for_size(ModesBackend([wanted]), "HDMI-1", edid.parse_mode("2880x1800"))
+            found = edid_setup.wait_for_size(ModesBackend([wanted]), "HDMI-1", edid.parse_mode("2880x1800"), [])
 
         self.assertEqual(found, wanted)
         sleep.assert_not_called()
@@ -227,7 +352,7 @@ class CustomSizeTest(unittest.TestCase):
         wanted = listed(2880, 1800, 56.3)
         backend = ModesBackend(*([[]] * 19), [wanted])
         with mock.patch.object(edid_setup.time, "sleep") as sleep:
-            found = edid_setup.wait_for_size(backend, "HDMI-1", edid.parse_mode("2880x1800"))
+            found = edid_setup.wait_for_size(backend, "HDMI-1", edid.parse_mode("2880x1800"), [])
 
         self.assertEqual(found, wanted)
         self.assertEqual(sleep.call_count, 19)
@@ -243,18 +368,37 @@ class CustomSizeTest(unittest.TestCase):
             command = edid_setup.size_command("2880x1800", timing, ["sudo"])
 
         written = Path(command[-2])
-        self.addCleanup(written.parent.rmdir)
-        self.addCleanup(written.unlink)
+        self.addCleanup(edid_setup.remove_edids)
         self.assertEqual(command, ["sudo", "bash", str(edid_setup.SET_SCRIPT), str(written), "HDMI-A-1"])
         self.assertEqual(written.read_bytes(), edid.generate(["2880x1800", *edid.DEFAULT_MODES])[1])
 
-    def test_size_command_needs_the_virtual_monitor(self):
+    def test_a_new_size_needs_the_virtual_monitor(self):
         with mock.patch.object(displays, "command_line_connector", return_value=None), mock.patch.object(
-            edid_setup, "write_edid"
-        ) as write_edid:
-            self.assertIsNone(edid_setup.size_command("2880x1800", edid.parse_mode("2880x1800"), ["sudo"]))
+            displays, "virtual_connectors", side_effect=AssertionError("not asked")
+        ):
+            self.assertEqual(edid_setup.size_refusal(OutputsBackend({"HDMI-1": []}), "HDMI-1", "2880x1800"), edid_setup.NOT_INSTALLED)
 
-        write_edid.assert_not_called()
+    def test_a_new_size_goes_to_the_virtual_monitors_output(self):
+        with mock.patch.object(displays, "command_line_connector", return_value="HDMI-A-1"):
+            self.assertEqual(edid_setup.size_refusal(OutputsBackend({"eDP-1": [], "HDMI-1": []}), "HDMI-1", "2880x1800"), "")
+
+    def test_a_new_size_goes_to_the_virtual_monitors_output_named_by_an_x11_driver(self):
+        """amdgpu's X11 driver names the kernel's HDMI-A-1 HDMI-A-0; its EDID tells it."""
+        backend = OutputsBackend({"eDP": [], "HDMI-A-0": []}, ["HDMI-A-0"])
+        with mock.patch.object(displays, "command_line_connector", return_value="HDMI-A-1"):
+            self.assertEqual(edid_setup.size_refusal(backend, "HDMI-A-0", "2880x1800"), "")
+
+    def test_a_new_size_does_not_go_to_another_output(self):
+        """wlr-randr, KScreen and cosmic-randr leave out the virtual monitor's output while it is off,
+        and pick_connector takes the panel: the new EDID would not reach it."""
+        with mock.patch.object(displays, "command_line_connector", return_value="HDMI-A-1"):
+            refusal = edid_setup.size_refusal(OutputsBackend({"eDP-1": []}), "eDP-1", "2880x1800")
+
+        self.assertEqual(
+            refusal,
+            "eDP-1 does not list 2880x1800, and a new size goes only to the virtual monitor's output, which the "
+            "desktop does not list now, as when it is off: turn it on in the display settings first",
+        )
 
     def test_set_script_ships_with_the_app(self):
         self.assertTrue(edid_setup.SET_SCRIPT.is_file())

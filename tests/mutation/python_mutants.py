@@ -1,9 +1,10 @@
 """
 Mutants of a Python source file, found through its syntax tree.
 
-Each mutant changes one place: a comparison, a boolean or arithmetic operator, a constant, the
-condition of an if, or a statement (deleted, or a return that gives None). Docstrings and the
-literal text of f-strings stay as they are.
+Each mutant changes one place: a comparison, a boolean, arithmetic or shift operator (an augmented
+assignment's too, x += 1), a constant (bytes too; the literal parts of an f-string one at a time),
+the condition of an if, a while or an assert, a filter of a comprehension, or a statement (deleted,
+or a return that gives None). Docstrings and the format specs of f-strings stay as they are.
 """
 
 import ast
@@ -33,17 +34,22 @@ OPERATOR_SWAPS = {
     ast.Mod: ast.FloorDiv,
     ast.BitOr: ast.BitAnd,
     ast.BitAnd: ast.BitOr,
+    ast.LShift: ast.RShift,
+    ast.RShift: ast.LShift,
 }
 CONSTANT_CHANGES = {
     bool: lambda value: not value,
     int: lambda value: value + 1,
     float: lambda value: value + 1,
     str: lambda value: f"XX{value}XX",
+    bytes: lambda value: b"XX" + value + b"XX",
 }
 # Statements whose deletion breaks the file or only hides a name the tests then miss
 KEPT_STATEMENTS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom)
 DOCUMENTED = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+# The statements whose condition a mutant negates, and the word that names each one
+CONDITIONS = {ast.If: "if", ast.While: "while", ast.Assert: "assert"}
 DESCRIPTION_LENGTH = 30
 
 
@@ -103,13 +109,20 @@ def not_changes(node, _parents):
     return [(node, parenthesized(node.operand), "drop not")]
 
 
+# How each node with an arithmetic operator is written with the other one: an expression in
+# parentheses, an augmented assignment (x += 1), which is a statement, as it is
+OPERATOR_WRITERS = {ast.BinOp: parenthesized, ast.AugAssign: ast.unparse}
+
+
 def operator_changes(node, _parents):
-    if not isinstance(node, ast.BinOp) or type(node.op) not in OPERATOR_SWAPS:
+    if type(node) not in OPERATOR_WRITERS or type(node.op) not in OPERATOR_SWAPS:
         return []
 
     old = type(node.op)
     new = OPERATOR_SWAPS[old]
-    return [(node, parenthesized(ast.BinOp(left=node.left, op=new(), right=node.right)), f"{old.__name__} -> {new.__name__}")]
+    mutated = copy.copy(node)
+    mutated.op = new()
+    return [(node, OPERATOR_WRITERS[type(node)](mutated), f"{old.__name__} -> {new.__name__}")]
 
 
 def constant_changes(node, parents):
@@ -124,11 +137,38 @@ def constant_changes(node, parents):
     return [(node, replacement, f"{repr(node.value)[:DESCRIPTION_LENGTH]} -> {replacement[:DESCRIPTION_LENGTH]}")]
 
 
-def if_changes(node, _parents):
-    if not isinstance(node, ast.If):
+def joined_string_changes(node, parents):
+    """Each literal part of an f-string changed. Before Python 3.12 a part has no position of its
+    own, so the whole f-string is written again; "a" "b" f"{c}" is one f-string, and its plain parts
+    would otherwise get no mutant at all."""
+    if not isinstance(node, ast.JoinedStr) or isinstance(parents.get(node), ast.FormattedValue):
         return []
 
-    return [(node.test, f"(not {parenthesized(node.test)})", "negate if")]
+    return [joined_string_change(node, index) for index, part in enumerate(node.values) if isinstance(part, ast.Constant)]
+
+
+def joined_string_change(node, index):
+    old = node.values[index].value
+    new = CONSTANT_CHANGES[str](old)
+    mutated = copy.deepcopy(node)
+    mutated.values[index] = ast.Constant(value=new)
+    return node, ast.unparse(mutated), f"{repr(old)[:DESCRIPTION_LENGTH]} -> {repr(new)[:DESCRIPTION_LENGTH]}"
+
+
+def negation(test, description):
+    return test, f"(not {parenthesized(test)})", description
+
+
+def condition_changes(node, _parents):
+    """The condition of an if, a while or an assert negated, and each filter of a comprehension
+    (the if of [name for name in names if name]) on its own."""
+    if isinstance(node, ast.comprehension):
+        return [negation(test, "negate filter") for test in node.ifs]
+
+    if type(node) not in CONDITIONS:
+        return []
+
+    return [negation(node.test, f"negate {CONDITIONS[type(node)]}")]
 
 
 def statement_changes(node, parents):
@@ -158,7 +198,8 @@ RULES = (
     not_changes,
     operator_changes,
     constant_changes,
-    if_changes,
+    joined_string_changes,
+    condition_changes,
     statement_changes,
     return_changes,
 )

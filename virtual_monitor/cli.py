@@ -5,6 +5,7 @@ virtual monitor (the EDID) and turns automatic login on or off."""
 import argparse
 import getpass
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +22,7 @@ NO_FREE_OUTPUT = (
     "No free video output for the virtual monitor (every external output has something plugged in). "
     "Pick one with --output NAME; the names are the folders after cardN- in /sys/class/drm."
 )
+UNSUPPORTED_SCALE = "The desktop has no scale {wanted:g} for {width}x{height}, so it took {applied:g}, the closest one it has."
 
 
 def scale_argument(text):
@@ -39,8 +41,33 @@ def scale_argument(text):
     return scale
 
 
+# The options --scale cannot go with: they switch no mode, so they would ignore it or, for --list,
+# switch the current mode instead of listing
+SCALE_CONFLICTS = (
+    ("--list", "list"),
+    ("--restore", "restore"),
+    ("--install-edid", "install_edid"),
+    ("--auto-login", "auto_login"),
+)
+
+
 def parse_arguments(command_line_arguments):
-    return build_parser().parse_args(command_line_arguments)
+    parser = build_parser()
+    arguments = parser.parse_args(command_line_arguments)
+    check_scale(parser, arguments)
+    return arguments
+
+
+def check_scale(parser, arguments):
+    """Stops with an argparse error (status 2) when --scale comes with an option that switches no mode."""
+    if arguments.scale is None:
+        return
+
+    conflict = next((option for option, destination in SCALE_CONFLICTS if getattr(arguments, destination)), None)
+    if conflict is None:
+        return
+
+    parser.error(f"argument --scale: not allowed with argument {conflict}")
 
 
 def build_parser():
@@ -55,12 +82,12 @@ def build_parser():
         "--size",
         metavar="WIDTHxHEIGHT",
         help="applies any size, like the screen you connect from (2880x1800), and remembers it like --apply; "
-        "a size the output does not list gets a new EDID right away (asks for sudo). Also WIDTHxHEIGHT[@MHZ][:HZ]",
+        "a size the output does not list gets a new EDID right away (asks for sudo or doas). Also WIDTHxHEIGHT[@MHZ][:HZ]",
     )
     action.add_argument(
         "--install-edid",
         action="store_true",
-        help="installs the virtual monitor, so a free output works with no monitor plugged in (asks for sudo)",
+        help="installs the virtual monitor, so a free output works with no monitor plugged in (asks for sudo or doas)",
     )
     action.add_argument(
         "--auto-login",
@@ -68,7 +95,7 @@ def build_parser():
         const="on",
         choices=("on", "off"),
         help="opens your desktop session at boot (on, the default) or stops it (off), so the machine works "
-        "with no one at it (asks for sudo)",
+        "with no one at it (asks for sudo or doas)",
     )
     parser.add_argument("--output", metavar="NAME", help="with --install-edid: the output, like HDMI-A-1 or DP-1")
     parser.add_argument(
@@ -109,12 +136,24 @@ def current_index(modes):
     return next((index for index, mode in enumerate(modes) if mode.current), -1)
 
 
+def cycled_modes(modes):
+    """The modes --next goes through: those of the current one's kind, fixed or variable rate (VRR), so
+    that each press changes the size or the rate. Mutter lists the VRR copy of each mode of a monitor
+    with VRR right after it, with its size and rate. All of them with no current mode."""
+    current = next((mode for mode in modes if mode.current), None)
+    if current is None:
+        return modes
+
+    return [mode for mode in modes if mode.variable_rate == current.variable_rate]
+
+
 def next_mode(modes):
     """The mode after the current one, back to the first after the last."""
     if not modes:
         raise ValueError("the output has no modes")
 
-    return modes[(current_index(modes) + 1) % len(modes)].id
+    cycle = cycled_modes(modes)
+    return cycle[(current_index(cycle) + 1) % len(cycle)].id
 
 
 def current_mode(modes):
@@ -139,35 +178,60 @@ def target_mode(arguments, modes):
     return current_mode(modes)
 
 
-def save_settings(arguments, mode):
-    """Saves --scale for the size of mode."""
+def apply_switch(arguments, backend, connector, mode):
+    """Applies mode, with --scale saved for its size when given, and remembers it unless --temp."""
+    remember = not arguments.temp
     if arguments.scale is None:
+        choice.apply_mode(backend, connector, mode, remember)
         return
 
-    choice.save_setting(mode.width, mode.height, "scale", arguments.scale or None)
+    choice.apply_with_scale(backend, connector, mode, arguments.scale or None, remember)
+
+
+def print_unsupported_scale(mode, wanted, standard_output):
+    """Says which scale the desktop took on mode when it does not support the wanted one."""
+    applied = mode.supported_scale(wanted)
+    if applied == wanted:
+        return
+
+    print(UNSUPPORTED_SCALE.format(wanted=wanted, width=mode.width, height=mode.height, applied=applied), file=standard_output)
 
 
 def switch(arguments, backend, connector, mode, standard_output):
-    """Applies mode, a Mode the output lists, with --scale, and remembers it unless --temp."""
-    save_settings(arguments, mode)
-    choice.apply_mode(backend, connector, mode.id, not arguments.temp)
+    """Applies mode, a Mode the output lists, with --scale, and remembers it unless --temp; says so,
+    and which scale the desktop took when it does not support the one wanted: --scale, else the one
+    saved for the size (none after --scale auto), else its automatic one."""
+    apply_switch(arguments, backend, connector, mode)
     print(f"applied {mode.id} on {connector}", file=standard_output)
+    print_unsupported_scale(mode, arguments.scale or choice.wanted_scale(mode), standard_output)
     return 0
 
 
-def set_size(text, timing, backend, connector, standard_output, error_output):
+def set_size(text, timing, backend, connector, before, standard_output, error_output):
     """Gives the virtual monitor an EDID with the size in text and returns its mode once the desktop
-    lists it; None after saying why not (set-edid.sh says it when it fails)."""
-    command = edid_setup.size_command(text, timing, elevate())
-    if command is None:
-        print(edid_setup.NOT_INSTALLED, file=error_output)
+    lists it (before is the listing of the output before the change, edid_setup.listing); None after
+    saying why not (set-edid.sh says it when it fails)."""
+    elevation = elevate()
+    if elevation is None:
+        print(NO_ELEVATION, file=error_output)
+        return None
+
+    refusal = edid_setup.size_refusal(backend, connector, f"{timing.width}x{timing.height}")
+    if refusal:
+        print(refusal, file=error_output)
+        return None
+
+    try:
+        command = edid_setup.size_command(text, timing, elevation)
+    except OSError as error:
+        print(edid_setup.WRITE_FAILED.format(error=error), file=error_output)
         return None
 
     print(f"Giving the virtual monitor an EDID with {text}", file=standard_output)
     if subprocess.call(command) != 0:
         return None
 
-    mode = edid_setup.wait_for_size(backend, connector, timing)
+    mode = edid_setup.wait_for_size(backend, connector, timing, before)
     if mode is None:
         print(f"The desktop does not list {timing.width}x{timing.height} yet; see virtual-monitor --list", file=error_output)
 
@@ -182,11 +246,13 @@ def apply_size(arguments, backend, connector, standard_output, error_output):
         print(f"Invalid size: {error}", file=error_output)
         return 1
 
-    mode = edid_setup.listed_mode(backend.modes(connector), arguments.size, timing)
+    modes = backend.modes(connector)
+    mode = edid_setup.listed_mode(modes, arguments.size, timing)
     if mode is not None:
         return switch(arguments, backend, connector, mode, standard_output)
 
-    mode = set_size(arguments.size, timing, backend, connector, standard_output, error_output)
+    before = edid_setup.listing(modes)
+    mode = set_size(arguments.size, timing, backend, connector, before, standard_output, error_output)
     if mode is None:
         return 1
 
@@ -243,16 +309,29 @@ def print_edid_hint(reasons, error_output):
     print(EDID_HINT, file=error_output)
 
 
+ELEVATION_TOOLS = ("sudo", "doas")
+NO_ELEVATION = "Needs administrator rights: install sudo or doas, or run the command as root."
+
+
 def elevate():
-    """sudo, unless already root."""
+    """sudo, or doas where there is no sudo, unless already root; None when neither is installed."""
     if os.geteuid() == 0:
         return []
 
-    return ["sudo"]
+    tools = [tool for tool in ELEVATION_TOOLS if shutil.which(tool)]
+    if not tools:
+        return None
+
+    return tools[:1]
 
 
 def install_edid(arguments, standard_output, error_output):
     """Generates the EDID of --modes and installs it on --output or the output edid_setup picks."""
+    elevation = elevate()
+    if elevation is None:
+        print(NO_ELEVATION, file=error_output)
+        return 1
+
     output = arguments.output or edid_setup.target_output()
     if output is None:
         print(NO_FREE_OUTPUT, file=error_output)
@@ -263,18 +342,26 @@ def install_edid(arguments, standard_output, error_output):
     except edid.EdidError as error:
         print(f"Invalid EDID: {error}", file=error_output)
         return 1
+    except OSError as error:
+        print(edid_setup.WRITE_FAILED.format(error=error), file=error_output)
+        return 1
 
     print(f"Installing the virtual monitor on {output}", file=standard_output)
-    return subprocess.call(edid_setup.install_command(path, output, elevate()))
+    return subprocess.call(edid_setup.install_command(path, output, elevation))
 
 
 def login_user():
-    """The user who runs the command, also under sudo."""
-    return os.environ.get("SUDO_USER") or getpass.getuser()
+    """The user who runs the command, also under sudo or doas."""
+    return os.environ.get("SUDO_USER") or os.environ.get("DOAS_USER") or getpass.getuser()
 
 
-def auto_login(state):
-    return subprocess.call([*elevate(), "bash", str(AUTO_LOGIN_SCRIPT), login_user(), state])
+def auto_login(state, error_output):
+    elevation = elevate()
+    if elevation is None:
+        print(NO_ELEVATION, file=error_output)
+        return 1
+
+    return subprocess.call([*elevation, "bash", str(AUTO_LOGIN_SCRIPT), login_user(), state])
 
 
 def main(command_line_arguments, standard_output=None, error_output=None):
@@ -285,7 +372,7 @@ def main(command_line_arguments, standard_output=None, error_output=None):
         return install_edid(arguments, standard_output, error_output)
 
     if arguments.auto_login:
-        return auto_login(arguments.auto_login)
+        return auto_login(arguments.auto_login, error_output)
 
     backend, reasons = displays.survey()
     if backend is None:

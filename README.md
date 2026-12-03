@@ -39,7 +39,8 @@ curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/get.sh | bash
 ```
 
 This adds **Virtual monitor** to the app menu and the `virtual-monitor` command to
-`~/.local/bin`, without sudo. Run the same line to update; add `-s -- --uninstall` after `bash` to
+`~/.local/bin`, without sudo. The window needs libadwaita 1.5 or newer (Debian 13, Ubuntu 24.04,
+Fedora 40 or later). Run the same line to update; add `-s -- --uninstall` after `bash` to
 remove it, or `VERSION=v0.7.0` before `bash` to pin a release ([CHANGELOG.md](CHANGELOG.md)). From
 a clone, `bash install.sh` does the same (`--help` lists the options).
 
@@ -54,13 +55,14 @@ sudo reboot
 ```
 
 `--auto-login` makes the display manager (GDM, SDDM, LightDM or greetd/COSMIC) open your desktop
-session at boot, since no one is there to log in; `--auto-login off` undoes it. Anyone at the
-machine then gets the desktop without a password, while remote access keeps its own. Logging out
-ends the session until the next boot: close the remote window instead, or open the session again
-with `sudo systemctl restart display-manager` (with greetd, `sudo rm -f /run/greetd.run` first).
+session at boot, since no one is there to log in (greetd starts no X server, so it needs COSMIC or a
+Wayland session); `--auto-login off` undoes it. Anyone at the machine then gets the desktop without
+a password, while remote access keeps its own. Logging out ends the session until the next boot:
+close the remote window instead, or open the session again with
+`sudo systemctl restart display-manager` (with greetd, `sudo rm -f /run/greetd.run` first).
 
 It picks a free output (HDMI first, then DisplayPort), generates the EDID of the default modes and
-asks for sudo to add it to the boot. The window does the same with the **Install** button on the
+asks for sudo (or doas) to add it to the boot. The window does the same with the **Install** button on the
 **Virtual EDID** page, where you can also change the modes. Add `--output DP-1` to pick the
 output, or `--modes '2560x1440 1920x1080'` for other resolutions.
 
@@ -81,8 +83,9 @@ through its font DPI).
 For any other size, such as the screen of the computer you connect from, type it in **Other
 size** (`2880x1800` for a 15" MacBook). A size the output does not list gets a new EDID right
 away, with no reboot: the output goes off for two seconds and comes back with it, and it stays
-at every boot. This needs a driver that lets the kernel's EDID be replaced (not with kernel
-lockdown, nor NVIDIA's own modules); there, add the size to `--modes` and reboot. The header of
+at every boot. This needs a driver that lets the kernel's EDID be replaced (not NVIDIA's own
+modules) and no kernel lockdown, which refuses the write (Secure Boot turns it on in some
+distributions); there, add the size to `--modes` and reboot. The header of
 [scripts/set-edid.sh](scripts/set-edid.sh) says how to go back to the installed EDID.
 
 Or use the terminal (from a clone, `python3 virtual-monitor.py` does the same):
@@ -92,12 +95,15 @@ virtual-monitor --list                           # outputs and modes
 virtual-monitor --apply 2560x1080@59.98          # switch and remember
 virtual-monitor --apply 1920x1080@60.00 --temp   # switch only
 virtual-monitor --next                           # next mode, for a keyboard shortcut
-virtual-monitor --size 2880x1800                 # any size; a new one gets a new EDID (sudo)
+virtual-monitor --size 2880x1800                 # any size; a new one gets a new EDID (sudo or doas)
 virtual-monitor --scale 1.25                     # current mode at 125%
 ```
 
-Works on GNOME, KDE Plasma, COSMIC (Pop!_OS), compositors that `wlr-randr` drives (sway, Hyprland,
-niri...) and X11 (XFCE, MATE, i3). The app uses the first of these that answers; if none does,
+A remembered resolution comes back at login through an XDG autostart entry. Window managers that do
+not run those (sway, Hyprland, i3...) need `virtual-monitor --restore` in their own startup config.
+
+Works on GNOME, COSMIC (Pop!_OS), compositors that `wlr-randr` drives (sway, Hyprland, niri...),
+KDE Plasma and X11 (XFCE, MATE, i3). The app uses the first of these that answers; if none does,
 `--list` says why each one failed. It finds your desktop session by itself, so it also works over
 SSH while you are logged in to the desktop.
 
@@ -128,7 +134,7 @@ sudo bash scripts/install-xfce.sh [user]   # XFCE + LightDM with auto-login
 sudo bash scripts/install-session.sh       # stop GDM from taking the seat back
 ```
 
-GNOME stays installed. To go back: `sudo systemctl enable gdm3.service && sudo reboot`.
+GNOME stays installed. To go back, pick gdm3 in `sudo dpkg-reconfigure gdm3`, then `sudo reboot`.
 
 </details>
 

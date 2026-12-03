@@ -6,10 +6,38 @@ Run with sudo.
 Give the user: sudo bash scripts/auto-login.sh <user> [on|off]
 == auto-login.sh Daniel; rm -rf / (status 1)
 -- errors
-Give the user: sudo bash scripts/auto-login.sh <user> [on|off]
-== auto-login.sh 1daniel (status 1)
+Invalid user name: Daniel; rm -rf / (letters, digits, _, ., - and @, not starting with - or @).
+== auto-login.sh -daniel (status 1)
 -- errors
-Give the user: sudo bash scripts/auto-login.sh <user> [on|off]
+Invalid user name: -daniel (letters, digits, _, ., - and @, not starting with - or @).
+== auto-login.sh @corp.example.com (status 1)
+-- errors
+Invalid user name: @corp.example.com (letters, digits, _, ., - and @, not starting with - or @).
+== auto-login.sh 1000 (status 1)
+-- errors
+Invalid user name: 1000 (all digits, . and .. are no user names).
+== auto-login.sh . (status 1)
+-- errors
+Invalid user name: . (all digits, . and .. are no user names).
+== auto-login.sh .. (status 1)
+-- errors
+Invalid user name: .. (all digits, . and .. are no user names).
+== auto-login.sh 1daniel (status 0)
+==> Automatic login of 1daniel: on (gdm3)
+    CASE/root/etc/gdm/custom.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh .backup2 (status 0)
+==> Automatic login of .backup2: on (gdm3)
+    CASE/root/etc/gdm/custom.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
 == auto-login.sh daniel maybe (status 1)
 -- errors
 Use on or off, not maybe.
@@ -47,6 +75,30 @@ Anyone at the machine now gets the desktop without a password; remote access kee
 Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
 -- errors
 == auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (gdm3)
+    CASE/root/etc/gdm3/daemon.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (gdm3)
+    CASE/root/etc/gdm3/custom.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (gdm)
+    CASE/root/etc/gdm3/daemon.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
 ==> Automatic login of daniel: on (sddm)
     CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
 
@@ -58,6 +110,117 @@ Logging out ends the session until the next boot; to open it again: sudo systemc
 ==> Automatic login of daniel: off (sddm)
 
 Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (sddm)
+    CASE/root/etc/sddm.conf
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (sddm)
+    CASE/root/etc/sddm.conf.d/kde_settings.conf
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/kde_settings.conf
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (sddm)
+    CASE/root/etc/sddm.conf.d/kde_settings.conf
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (sddm)
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/zz-autologin.conf
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (sddm)
+    CASE/root/etc/sddm.conf.d/autologin
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/zz-autologin
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/kde_settings.conf
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/zz-autologin.conf
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel off (status 1)
+==> Automatic login of daniel: off (sddm)
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
 -- errors
 == auto-login.sh daniel (status 0)
 ==> Automatic login of daniel: on (lightdm)
@@ -81,7 +244,161 @@ Logging out ends the session until the next boot; to open it again: sudo systemc
 Done. It takes effect at the next boot: sudo reboot
 -- errors
 == auto-login.sh daniel (status 0)
-==> Automatic login of daniel: on (greetd)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 1)
+==> Automatic login of daniel: on (lightdm)
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (lightdm)
+    CASE/root/etc/xdg/lightdm/lightdm.conf.d/50-pi.conf
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/xdg/lightdm/lightdm.conf.d/50-pi.conf
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (lightdm)
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/50-autologin-xfce.conf
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (lightdm)
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/70-later.conf
+    CASE/root/etc/lightdm/lightdm.conf
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/50-pi.conf
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (cosmic-greeter)
     CASE/root/etc/greetd/cosmic-greeter.toml
     CASE/root/etc/pam.d/cosmic-greeter
     CASE/root/etc/security/virtual-monitor-session.conf
@@ -91,7 +408,7 @@ Anyone at the machine now gets the desktop without a password; remote access kee
 Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
 -- errors
 == auto-login.sh daniel (status 0)
-==> Automatic login of daniel: on (greetd)
+==> Automatic login of daniel: on (cosmic-greeter)
     CASE/root/etc/greetd/cosmic-greeter.toml
     CASE/root/etc/pam.d/cosmic-greeter
     CASE/root/etc/security/virtual-monitor-session.conf
@@ -101,14 +418,23 @@ Anyone at the machine now gets the desktop without a password; remote access kee
 Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
 -- errors
 == auto-login.sh daniel off (status 0)
-==> Automatic login of daniel: off (greetd)
+==> Automatic login of daniel: off (cosmic-greeter)
     CASE/root/etc/greetd/cosmic-greeter.toml
     CASE/root/etc/pam.d/cosmic-greeter
 
 Done. It takes effect at the next boot: sudo reboot
 -- errors
 == auto-login.sh daniel (status 0)
-==> Automatic login of daniel: on (cosmic-greeter)
+==> Automatic login of daniel: on (greetd)
+    CASE/root/etc/greetd/config.toml
+    no CASE/root/etc/pam.d/greetd: the session type stays as greetd sets it
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (greetd)
     CASE/root/etc/greetd/config.toml
     no CASE/root/etc/pam.d/greetd: the session type stays as greetd sets it
 
@@ -129,6 +455,27 @@ Logging out ends the session until the next boot; to open it again: sudo rm -f /
 == auto-login.sh daniel (status 0)
 ==> Automatic login of daniel: on (greetd)
     CASE/root/etc/greetd/config.toml
+    CASE/root/etc/pam.d/greetd-auto
+    CASE/root/etc/security/virtual-monitor-session.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd-auto.run && sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 1)
+==> Automatic login of daniel: on (greetd)
+-- errors
+No Wayland session found for greetd to start: greetd starts no X server, so it cannot open an X11 session (LightDM, SDDM and GDM can).
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (greetd)
+    CASE/root/etc/greetd/config.toml
+    CASE/root/etc/pam.d/greetd
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (greetd)
+    CASE/root/etc/greetd/config.toml
     CASE/root/etc/pam.d/greetd
     CASE/root/etc/security/virtual-monitor-session.conf
 
@@ -138,13 +485,22 @@ Logging out ends the session until the next boot; to open it again: sudo rm -f /
 -- errors
 == auto-login.sh daniel (status 1)
 ==> Automatic login of daniel: on (greetd)
-    CASE/root/etc/greetd/config.toml
 -- errors
-No desktop session found for greetd to start.
+No Wayland session found for greetd to start: greetd starts no X server, so it cannot open an X11 session (LightDM, SDDM and GDM can).
 == auto-login.sh daniel (status 1)
 ==> Automatic login of daniel: on (greetd)
 -- errors
-greetd has no configuration in CASE/root/etc/greetd.
+greetd has no configuration: no CASE/root/etc/greetd/config.toml.
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (greetd)
+    CASE/root/etc/greetd/config.toml
+    CASE/root/etc/pam.d/greetd
+    CASE/root/etc/security/virtual-monitor-session.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
+-- errors
 == auto-login.sh daniel (status 0)
 ==> Automatic login of daniel: on (gdm3)
     CASE/root/etc/gdm3/custom.conf
@@ -180,6 +536,26 @@ Anyone at the machine now gets the desktop without a password; remote access kee
 Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
 -- errors
 == auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (greetd)
+    CASE/root/etc/greetd/config.toml
+    CASE/root/etc/pam.d/greetd
+    CASE/root/etc/security/virtual-monitor-session.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (greetd)
+    CASE/root/etc/greetd/config.toml
+    CASE/root/etc/pam.d/greetd
+    CASE/root/etc/security/virtual-monitor-session.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
 ==> Automatic login of daniel: on (sddm)
     CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
 
@@ -197,6 +573,219 @@ Anyone at the machine now gets the desktop without a password; remote access kee
 Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
 -- errors
 == auto-login.sh daniel (status 1)
+==> Automatic login of daniel: on (cosmic-greeter)
+-- errors
+greetd has no configuration: no CASE/root/etc/greetd/cosmic-greeter.toml.
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (gdm3)
+    CASE/root/etc/gdm3/custom.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh Daniel (status 0)
+==> Automatic login of Daniel: on (gdm)
+    CASE/root/etc/gdm/custom.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh Daniel (status 0)
+==> Automatic login of Daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh Daniel (status 0)
+==> Automatic login of Daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh Daniel (status 0)
+==> Automatic login of Daniel: on (greetd)
+    CASE/root/etc/greetd/config.toml
+    no CASE/root/etc/pam.d/greetd: the session type stays as greetd sets it
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
+-- errors
+== auto-login.sh _Daniel.Neto-2 (status 0)
+==> Automatic login of _Daniel.Neto-2: on (gdm)
+    CASE/root/etc/gdm/custom.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh jdoe@corp.example.com (status 0)
+==> Automatic login of jdoe@corp.example.com: on (gdm)
+    CASE/root/etc/gdm/custom.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh jdoe@corp.example.com (status 0)
+==> Automatic login of jdoe@corp.example.com: on (sddm)
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh jdoe@corp.example.com (status 0)
+==> Automatic login of jdoe@corp.example.com: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh jdoe@corp.example.com (status 0)
+==> Automatic login of jdoe@corp.example.com: on (greetd)
+    CASE/root/etc/greetd/config.toml
+    no CASE/root/etc/pam.d/greetd: the session type stays as greetd sets it
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (gdm)
+    CASE/root/etc/gdm/custom.conf
+    CASE/root/etc/sysconfig/displaymanager
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (gdm)
+    CASE/root/etc/gdm/custom.conf
+    CASE/root/etc/sysconfig/displaymanager
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+    CASE/root/etc/sysconfig/displaymanager
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (sddm)
+    CASE/root/etc/sysconfig/displaymanager
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (lightdm)
+    CASE/root/etc/lightdm/lightdm.conf.d/60-virtual-monitor-autologin.conf
+    CASE/root/etc/sysconfig/displaymanager
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel off (status 0)
+==> Automatic login of daniel: off (lightdm)
+    CASE/root/etc/sysconfig/displaymanager
+
+Done. It takes effect at the next boot: sudo reboot
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (gdm)
+    CASE/root/etc/gdm/custom.conf
+    CASE/root/etc/sysconfig/displaymanager
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (gdm)
+    CASE/root/etc/gdm/custom.conf
+    CASE/root/etc/sysconfig/displaymanager
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (gdm)
+    CASE/root/etc/gdm/custom.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (gdm)
+    CASE/root/etc/gdm/custom.conf
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (greetd)
+    CASE/root/etc/greetd/config.toml
+    no CASE/root/etc/pam.d/greetd: the session type stays as greetd sets it
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo rm -f /run/greetd.run && sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (gdm)
+    CASE/root/etc/gdm/custom.conf
+    CASE/root/etc/sysconfig/displaymanager
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 0)
+==> Automatic login of daniel: on (sddm)
+    CASE/root/etc/sddm.conf.d/virtual-monitor-autologin.conf
+    CASE/root/etc/sysconfig/displaymanager
+
+Done. It takes effect at the next boot: sudo reboot
+Anyone at the machine now gets the desktop without a password; remote access keeps its own.
+Logging out ends the session until the next boot; to open it again: sudo systemctl restart display-manager
+-- errors
+== auto-login.sh daniel (status 1)
+==> Automatic login of daniel: on (console)
+-- errors
+Unknown display manager (console): turn automatic login on in its settings.
+== auto-login.sh daniel (status 1)
+==> Automatic login of daniel: on (xdm)
+-- errors
+Unknown display manager (xdm): turn automatic login on in its settings.
+== auto-login.sh daniel (status 1)
+==> Automatic login of daniel: on (display-manager-legacy)
+-- errors
+Unknown display manager (display-manager-legacy): turn automatic login on in its settings.
+== auto-login.sh daniel (status 1)
 ==> Automatic login of daniel: on (xdm)
 -- errors
 Unknown display manager (xdm): turn automatic login on in its settings.
@@ -209,4 +798,4 @@ Unknown display manager (none): turn automatic login on in its settings.
 -- errors
 == auto-login.sh Bad User (status 1)
 -- errors
-Give the user: sudo bash scripts/auto-login.sh <user> [on|off]
+Invalid user name: Bad User (letters, digits, _, ., - and @, not starting with - or @).

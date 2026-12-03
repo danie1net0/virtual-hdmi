@@ -84,6 +84,8 @@ class OperatorTest(unittest.TestCase):
             ("%", "//", "Mod -> FloorDiv"),
             ("|", "&", "BitOr -> BitAnd"),
             ("&", "|", "BitAnd -> BitOr"),
+            ("<<", ">>", "LShift -> RShift"),
+            (">>", "<<", "RShift -> LShift"),
         )
         for old, new, description in swaps:
             with self.subTest(old=old):
@@ -93,6 +95,42 @@ class OperatorTest(unittest.TestCase):
 
     def test_keeps_the_operators_without_a_swap(self):
         self.assertEqual(changes("x = a ** b\n"), [(1, "delete statement", "pass\n")])
+        self.assertEqual(changes("x **= b\n"), [(1, "delete statement", "pass\n")])
+        self.assertEqual(changes("x = a @ b\n"), [(1, "delete statement", "pass\n")])
+
+    def test_each_augmented_assignment_swaps_its_operator(self):
+        swaps = (
+            ("+=", "-=", "Add -> Sub"),
+            ("-=", "+=", "Sub -> Add"),
+            ("*=", "/=", "Mult -> Div"),
+            ("/=", "*=", "Div -> Mult"),
+            ("//=", "/=", "FloorDiv -> Div"),
+            ("%=", "//=", "Mod -> FloorDiv"),
+            ("|=", "&=", "BitOr -> BitAnd"),
+            ("&=", "|=", "BitAnd -> BitOr"),
+            ("<<=", ">>=", "LShift -> RShift"),
+            (">>=", "<<=", "RShift -> LShift"),
+        )
+        for old, new, description in swaps:
+            with self.subTest(old=old):
+                self.assertEqual(
+                    changes(f"x {old} b\n"), [(1, description, f"x {new} b\n"), (1, "delete statement", "pass\n")]
+                )
+
+    def test_an_augmented_assignment_keeps_its_target_and_value(self):
+        # A statement takes no parentheses; the line after it stays as it is
+        self.assertEqual(
+            changes("pending.remaining -= 1  # one less\ncall()\n"),
+            [
+                (1, "Sub -> Add", "pending.remaining += 1  # one less\ncall()\n"),
+                (1, "delete statement", "pass  # one less\ncall()\n"),
+                (2, "delete statement", "pending.remaining -= 1  # one less\npass\n"),
+                (1, "1 -> 2", "pending.remaining -= 2  # one less\ncall()\n"),
+            ],
+        )
+
+    def test_an_augmented_assignment_over_several_lines_is_written_on_one(self):
+        self.assertEqual(described("total += (\n    a\n)\n", "Add -> Sub"), ["total -= a\n"])
 
 
 class ConstantTest(unittest.TestCase):
@@ -104,8 +142,14 @@ class ConstantTest(unittest.TestCase):
         self.assertEqual(described("x = 'text'\n", "'text' -> 'XXtextXX'"), ["x = 'XXtextXX'\n"])
         self.assertEqual(described("x = ''\n", "'' -> 'XXXX'"), ["x = 'XXXX'\n"])
 
+    def test_changes_bytes_into_a_valid_literal(self):
+        self.assertEqual(described("x = b'data'\n", "b'data' -> b'XXdataXX'"), ["x = b'XXdataXX'\n"])
+        # An empty one gets bytes, and one that is no text keeps its escapes
+        self.assertEqual(described("x = b''\n", "b'' -> b'XXXX'"), ["x = b'XXXX'\n"])
+        self.assertEqual(described('x = b"\\x00\\xff\\n"\n', "b'\\x00\\xff\\n' -> b'XX\\x00\\xff\\nXX'"), ["x = b'XX\\x00\\xff\\nXX'\n"])
+
     def test_keeps_the_other_constants(self):
-        self.assertEqual(changes("x = None\ny = b'data'\n"), [(1, "delete statement", "pass\ny = b'data'\n"), (2, "delete statement", "x = None\npass\n")])
+        self.assertEqual(changes("x = None\ny = ...\n"), [(1, "delete statement", "pass\ny = ...\n"), (2, "delete statement", "x = None\npass\n")])
 
     def test_shortens_long_descriptions(self):
         self.assertEqual(
@@ -128,8 +172,34 @@ class ConstantTest(unittest.TestCase):
     def test_replaces_nodes_over_several_lines(self):
         self.assertEqual(changes("x = (\n    1\n)\n"), [(1, "delete statement", "pass\n"), (2, "1 -> 2", "x = (\n    2\n)\n")])
 
-    def test_keeps_the_text_of_f_strings_but_not_their_values(self):
-        self.assertEqual(changes('x = f"a{1}b"\n'), [(1, "delete statement", "pass\n"), (1, "1 -> 2", 'x = f"a{2}b"\n')])
+    def test_changes_each_literal_part_of_an_f_string_and_its_values(self):
+        self.assertEqual(
+            changes('x = f"a{1}b"\n'),
+            [
+                (1, "delete statement", "pass\n"),
+                (1, "'a' -> 'XXaXX'", "x = f'XXaXX{1}b'\n"),
+                (1, "'b' -> 'XXbXX'", "x = f'a{1}XXbXX'\n"),
+                (1, "1 -> 2", 'x = f"a{2}b"\n'),
+            ],
+        )
+
+    def test_changes_the_plain_parts_joined_to_an_f_string(self):
+        # The parser joins "Name=a\n" to the text before {y}: one part, one mutant
+        source = 'x = (\n    "Name=a\\n"\n    f"Exec={y}\\n"\n    "Type=b\\n"\n)\n'
+        self.assertEqual(
+            changes(source),
+            [
+                (1, "delete statement", "pass\n"),
+                (2, "'Name=a\\nExec=' -> 'XXName=a\\nExec=XX'", "x = (\n    f'XXName=a\\nExec=XX{y}\\nType=b\\n'\n)\n"),
+                (2, "'\\nType=b\\n' -> 'XX\\nType=b\\nXX'", "x = (\n    f'Name=a\\nExec={y}XX\\nType=b\\nXX'\n)\n"),
+            ],
+        )
+
+    def test_keeps_the_format_specs_of_f_strings(self):
+        self.assertEqual(
+            changes('x = f"{y:.2f}"\n'),
+            [(1, "delete statement", "pass\n")],
+        )
 
 
 class DocstringTest(unittest.TestCase):
@@ -177,6 +247,26 @@ class StatementTest(unittest.TestCase):
                 (2, "delete statement", "if a:\n    pass\n"),
             ],
         )
+
+    def test_negates_the_condition_of_a_while_and_of_an_assert(self):
+        self.assertEqual(described("while a:\n    call()\n", "negate while"), ["while (not (a)):\n    call()\n"])
+        self.assertEqual(described("assert a < b, 'a'\n", "negate assert"), ["assert (not (a < b)), 'a'\n"])
+
+    def test_negates_each_filter_of_a_comprehension_on_its_own(self):
+        self.assertEqual(
+            described("x = [name for name in names if name if other(name)]\n", "negate filter"),
+            [
+                "x = [name for name in names if (not (name)) if other(name)]\n",
+                "x = [name for name in names if name if (not (other(name)))]\n",
+            ],
+        )
+        self.assertEqual(
+            described("x = {key: value for key, value in pairs for item in value if item}\n", "negate filter"),
+            ["x = {key: value for key, value in pairs for item in value if (not (item))}\n"],
+        )
+
+    def test_a_comprehension_without_a_filter_has_no_negation(self):
+        self.assertEqual(changes("x = [name for name in names]\n"), [(1, "delete statement", "pass\n")])
 
     def test_a_pass_has_no_mutant(self):
         self.assertEqual(changes("pass\n"), [])
