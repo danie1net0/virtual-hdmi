@@ -1591,14 +1591,24 @@ class InstallTest(WindowTestCase):
     def test_without_free_output_says_so_without_running_anything(self):
         self.output = None
         window = self.window()
-        self.click_install(window)
+        with mock.patch.object(edid_setup, "external_outputs", return_value=[("HDMI-A-1", "connected")]):
+            self.click_install(window)
 
         self.assertEqual(reports()[-1], window_module.NO_FREE_OUTPUT)
         self.assertEqual(fake_gi.Subprocess.created, [])
 
+    def test_without_external_output_says_a_virtual_machine_needs_none(self):
+        self.output = None
+        window = self.window()
+        with mock.patch.object(edid_setup, "external_outputs", return_value=[]):
+            self.click_install(window)
+
+        self.assertEqual(reports()[-1], window_module.NO_EXTERNAL_OUTPUT)
+        self.assertEqual(fake_gi.Subprocess.created, [])
+
     def test_install_row_names_the_output(self):
         self.assertEqual(window_module.install_subtitle("DP-1"), "On DP-1. Asks for the administrator password.")
-        self.assertEqual(window_module.install_subtitle(None), "No free video output found.")
+        self.assertEqual(window_module.install_subtitle(None), "No output for the virtual monitor.")
         window = self.window()
         view = window.edid_page.constructor_properties["child"]
         (group,) = view.content.children

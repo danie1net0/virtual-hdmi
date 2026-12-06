@@ -67,6 +67,7 @@ class InterfaceTextsTest(SnapshotTestCase):
         values = {
             "cli.EDID_HINT": cli.EDID_HINT,
             "cli.NO_FREE_OUTPUT": cli.NO_FREE_OUTPUT,
+            "cli.NO_EXTERNAL_OUTPUT": cli.NO_EXTERNAL_OUTPUT,
             "cli.SESSION_HINT": cli.SESSION_HINT,
             "cli.NO_ELEVATION": cli.NO_ELEVATION,
             "cli.ELEVATION_TOOLS": cli.ELEVATION_TOOLS,
@@ -101,6 +102,7 @@ class InterfaceTextsTest(SnapshotTestCase):
             "window.EDID_HELP": window_module.EDID_HELP,
             "window.NO_AUTHENTICATION_AGENT": window_module.NO_AUTHENTICATION_AGENT,
             "window.NO_FREE_OUTPUT": window_module.NO_FREE_OUTPUT,
+            "window.NO_EXTERNAL_OUTPUT": window_module.NO_EXTERNAL_OUTPUT,
             "window.NO_DISPLAY": window_module.NO_DISPLAY,
             "window.OLD_ADWAITA": window_module.OLD_ADWAITA,
             "window.PKEXEC_FAILURES": window_module.PKEXEC_FAILURES,

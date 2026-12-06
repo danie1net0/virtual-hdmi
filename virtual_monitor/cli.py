@@ -22,6 +22,11 @@ NO_FREE_OUTPUT = (
     "No free video output for the virtual monitor (every external output has something plugged in). "
     "Pick one with --output NAME; the names are the folders after cardN- in /sys/class/drm."
 )
+NO_EXTERNAL_OUTPUT = (
+    "No external video output (HDMI, DisplayPort, DVI) for the virtual monitor: this machine has only "
+    "built-in or virtual ones. A virtual machine needs no virtual monitor, since its display works with "
+    "no monitor plugged in: virtual-monitor --list shows its modes."
+)
 UNSUPPORTED_SCALE = "The desktop has no scale {wanted:g} for {width}x{height}, so it took {applied:g}, the closest one it has."
 
 
@@ -325,6 +330,14 @@ def elevate():
     return tools[:1]
 
 
+def no_output_text():
+    """Why --install-edid found no output: every external one has something plugged in, or there is none."""
+    if edid_setup.external_outputs():
+        return NO_FREE_OUTPUT
+
+    return NO_EXTERNAL_OUTPUT
+
+
 def install_edid(arguments, standard_output, error_output):
     """Generates the EDID of --modes and installs it on --output or the output edid_setup picks."""
     elevation = elevate()
@@ -334,7 +347,7 @@ def install_edid(arguments, standard_output, error_output):
 
     output = arguments.output or edid_setup.target_output()
     if output is None:
-        print(NO_FREE_OUTPUT, file=error_output)
+        print(no_output_text(), file=error_output)
         return 1
 
     try:

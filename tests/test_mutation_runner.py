@@ -337,14 +337,16 @@ class CopiesTest(ProjectTest):
 
     def test_a_copy_takes_the_time_of_the_copy_as_its_access_time(self):
         # macOS removes the files of the temporary folder whose access and creation times are over
-        # three days old, and the project's modification time sets the creation time back
+        # three days old, and the project's modification time sets the creation time back. The
+        # original folder is read again to make the copies, which on Linux may set its access time to
+        # the time of that read, so only the copies nobody reads afterwards show the exact time
         (self.root / "tests").mkdir()
         (self.root / "tests" / "__init__.py").write_text("")
         (self.root / "link").symlink_to("sample.py")
         aged(self.root)
         with tempfile.TemporaryDirectory() as temporary, mock.patch("time.time_ns", return_value=COPIED):
             folders = runner.copies(self.root, Path(temporary), 2)
-            for folder in [Path(temporary) / "original", *folders]:
+            for folder in folders:
                 for name in ("sample.py", "tests/__init__.py"):
                     with self.subTest(folder=folder.name, name=name):
                         status = (folder / name).stat()
@@ -353,8 +355,8 @@ class CopiesTest(ProjectTest):
                 self.assertTrue((folder / "link").is_symlink())
 
 
-# 2096: the time of a copy, after the project's. In the future, so that reading the original to
-# make the other copies leaves its access time as it is (relatime on Linux)
+# 2096: the time of a copy, after the project's. In the future, so that it is never the time of a
+# read of the file
 COPIED = 4_000_000_000 * 10**9
 
 

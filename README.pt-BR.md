@@ -66,6 +66,8 @@ Ele escolhe uma saída livre (HDMI primeiro, depois DisplayPort), gera o EDID do
 pede o sudo (ou o doas) para colocá-lo no boot. A janela faz o mesmo pelo botão **Install** da página **Virtual
 EDID**, onde dá para mudar os modos. Acrescente `--output DP-1` para escolher a saída, ou
 `--modes '2560x1440 1920x1080'` para outras resoluções.
+Máquina virtual não precisa de nada disso: a tela dela já funciona sem monitor, então pule para
+a troca de resolução.
 
 A instalação edita a configuração de boot que encontrar (GRUB, kernelstub no Pop!_OS,
 systemd-boot, um UKI que o mkinitcpio ou o kernel-install monta, o `extlinux.conf` do U-Boot, o `cmdline.txt` do Raspberry Pi ou o `armbianEnv.txt`

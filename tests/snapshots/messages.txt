@@ -1,5 +1,6 @@
 cli.EDID_HINT = 'No output is connected. Plug in a monitor, or install the virtual monitor so an output works without one: virtual-monitor --install-edid'
 cli.NO_FREE_OUTPUT = 'No free video output for the virtual monitor (every external output has something plugged in). Pick one with --output NAME; the names are the folders after cardN- in /sys/class/drm.'
+cli.NO_EXTERNAL_OUTPUT = 'No external video output (HDMI, DisplayPort, DVI) for the virtual monitor: this machine has only built-in or virtual ones. A virtual machine needs no virtual monitor, since its display works with no monitor plugged in: virtual-monitor --list shows its modes.'
 cli.SESSION_HINT = 'If no desktop session of yours is open (after a reboot, nobody logged in), log in to the desktop, or turn on automatic login: virtual-monitor --auto-login'
 cli.NO_ELEVATION = 'Needs administrator rights: install sudo or doas, or run the command as root.'
 cli.ELEVATION_TOOLS = ('sudo', 'doas')
@@ -34,6 +35,7 @@ edid_setup.WRITE_FAILED = 'Cannot write the EDID file, so nothing changed: {erro
 window.EDID_HELP = 'The virtual monitor makes a video output work with no monitor plugged in, with these modes: WIDTHxHEIGHT or WIDTHxHEIGHT@MHz, separated by spaces. Without MHz, the mode takes the standard clock closest to 60 Hz, which every GPU generates. Takes effect after a reboot.'
 window.NO_AUTHENTICATION_AGENT = 'No polkit authentication agent is running to ask for the administrator password, so the EDID did not change. Run this in a terminal instead: {command}'
 window.NO_FREE_OUTPUT = 'No free video output: every external output has something plugged in'
+window.NO_EXTERNAL_OUTPUT = 'No external video output (HDMI, DisplayPort, DVI) for the virtual monitor. A virtual machine needs none: its display works with no monitor plugged in'
 window.NO_DISPLAY = 'No graphical session to open the window in. Log in to the desktop, or use the terminal options (virtual-monitor --help).'
 window.OLD_ADWAITA = 'The window needs libadwaita 1.{needed} or newer, and this system has 1.{found}. Update it, or use the terminal options (virtual-monitor --help).'
 window.PKEXEC_FAILURES = {126: 'Cancelled: the EDID did not change', 127: 'Not authorized: the EDID did not change'}

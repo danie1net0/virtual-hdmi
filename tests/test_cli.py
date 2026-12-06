@@ -213,9 +213,17 @@ class CliTest(unittest.TestCase):
         self.assertEqual(Path(command_line_arguments[-2]).read_bytes(), cli.edid.generate(["1920x1080"])[1])
 
     def test_install_edid_without_free_output(self):
-        code, _standard_output, error_output, call = self.run_install(["--install-edid"], target=None)
+        with mock.patch.object(cli.edid_setup, "external_outputs", return_value=[("HDMI-A-1", "connected")]):
+            code, _standard_output, error_output, call = self.run_install(["--install-edid"], target=None)
 
         self.assertEqual((code, error_output), (1, cli.NO_FREE_OUTPUT + "\n"))
+        call.assert_not_called()
+
+    def test_install_edid_without_external_output(self):
+        with mock.patch.object(cli.edid_setup, "external_outputs", return_value=[]):
+            code, _standard_output, error_output, call = self.run_install(["--install-edid"], target=None)
+
+        self.assertEqual((code, error_output), (1, cli.NO_EXTERNAL_OUTPUT + "\n"))
         call.assert_not_called()
 
     def test_install_edid_that_cannot_be_written(self):

@@ -34,6 +34,10 @@ EDID_HELP = (
     "clock closest to 60 Hz, which every GPU generates. Takes effect after a reboot."
 )
 NO_FREE_OUTPUT = "No free video output: every external output has something plugged in"
+NO_EXTERNAL_OUTPUT = (
+    "No external video output (HDMI, DisplayPort, DVI) for the virtual monitor. A virtual machine needs "
+    "none: its display works with no monitor plugged in"
+)
 REVERT_SECONDS = 15
 # The desktop needs a moment to report a mode it has just set
 REFRESH_DELAY_MILLISECONDS = 600
@@ -169,9 +173,17 @@ def combo_row(title, choices):
     return Adw.ComboRow(title=title, model=choice_model(choices), use_markup=False)
 
 
+def no_output_text():
+    """Why there is no output for the EDID: every external one has something plugged in, or there is none."""
+    if edid_setup.external_outputs():
+        return NO_FREE_OUTPUT
+
+    return NO_EXTERNAL_OUTPUT
+
+
 def install_subtitle(output):
     if output is None:
-        return "No free video output found."
+        return "No output for the virtual monitor."
 
     return f"On {output}. Asks for the administrator password."
 
@@ -714,7 +726,7 @@ class Window(Adw.ApplicationWindow):
 
     def on_install(self, _button):
         if self.output is None:
-            self.report(NO_FREE_OUTPUT)
+            self.report(no_output_text())
             return
 
         texts = self.modes_entry.get_text().split()

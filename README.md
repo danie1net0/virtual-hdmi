@@ -65,6 +65,8 @@ It picks a free output (HDMI first, then DisplayPort), generates the EDID of the
 asks for sudo (or doas) to add it to the boot. The window does the same with the **Install** button on the
 **Virtual EDID** page, where you can also change the modes. Add `--output DP-1` to pick the
 output, or `--modes '2560x1440 1920x1080'` for other resolutions.
+A virtual machine needs none of this: its display already works with no monitor, so skip to
+the resolution switch.
 
 The install edits the boot setup it finds (GRUB, kernelstub on Pop!_OS, systemd-boot, a UKI that
 mkinitcpio or kernel-install builds, U-Boot's `extlinux.conf`, the Raspberry Pi's `cmdline.txt` or
