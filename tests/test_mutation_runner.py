@@ -150,24 +150,28 @@ def wait_until_gone(process_id):
 
 
 def process_exists(process_id):
+    """True while process_id runs. A killed process nobody reaped is a zombie and counts as gone: in a
+    container whose PID 1 is the test run, as `docker run` without --init, the killed orphan stays one.
+    The process may end between the two checks, which reading its state then says."""
     try:
         os.kill(process_id, 0)
+        state = process_state(process_id)
     except ProcessLookupError:
         return False
 
-    return not is_zombie(process_id)
+    return state != "Z"
 
 
-def is_zombie(process_id):
-    """True for a killed process nobody reaped: in a container whose PID 1 is the test run, as
-    `docker run` without --init, the killed orphan stays a zombie. Linux only; elsewhere False."""
+def process_state(process_id):
+    """The state letter of process_id (Z for a zombie), Linux only; "" elsewhere, or when the process
+    is already gone and the next check sees it. Raises ProcessLookupError while the process exits."""
     try:
         status = Path(f"/proc/{process_id}/stat").read_text()
     except FileNotFoundError:
-        return False
+        return ""
 
     # The name, in parentheses, may hold spaces; the state follows it
-    return status.rpartition(")")[2].split()[0] == "Z"
+    return status.rpartition(")")[2].split()[0]
 
 
 class ValidTest(unittest.TestCase):

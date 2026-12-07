@@ -4,8 +4,8 @@ The mutation gate: no mutant may survive in the files that changed since the bas
 Run it through tests/check-mutations.sh, or as python3 -m tests.mutation. The options default to
 environment variables, so CI and tests/run.sh set them the same way: MUTATION_BASE (the base
 revision, origin/master by default), MUTATION_SCOPE=all (every file), MUTATION_SHARD (one slice of
-the mutants, 0/4 to 3/4 for four slices) and MUTATION_JOBS (mutants tested at once, by default the
-processors the gate may use: see usable_processors).
+the mutants, 0/4 to 3/4 for four slices) and MUTATION_JOBS (mutants tested at once, by default
+MAXIMUM_DEFAULT_JOBS or fewer: see default_jobs).
 """
 
 import argparse
@@ -21,6 +21,10 @@ GENERATORS = {".py": python_mutants.mutants, ".sh": shell_mutants.mutants}
 SHARD = re.compile(r"(?P<index>\d+)/(?P<total>\d+)")
 # The CPU quota of the process's cgroup (v2): microseconds it may run in each period, or max
 CPU_QUOTA = Path("/sys/fs/cgroup/cpu.max")
+# Mutants tested at once without MUTATION_JOBS. Each one runs the whole suite in its own copy of the
+# project: one per processor takes the whole machine, and with other sessions or builds running it
+# runs out of processors and memory. Two, as the mutation runs of the other projects here.
+MAXIMUM_DEFAULT_JOBS = 2
 
 
 def shard(text):
@@ -41,6 +45,12 @@ def usable_processors(quota_file=CPU_QUOTA, operating_system=os):
     """
     limits = [operating_system.cpu_count(), *affinity(operating_system), *quota(quota_file)]
     return max(1, min(limits))
+
+
+def default_jobs(quota_file=CPU_QUOTA, operating_system=os):
+    """The mutants tested at once without MUTATION_JOBS: MAXIMUM_DEFAULT_JOBS, or fewer when the gate
+    may use fewer processors (usable_processors)."""
+    return min(MAXIMUM_DEFAULT_JOBS, usable_processors(quota_file, operating_system))
 
 
 def affinity(operating_system):
@@ -76,7 +86,7 @@ def parser():
         "--shard", type=shard, default=os.environ.get("MUTATION_SHARD", "0/1"), help="slice of the mutants, like 0/4"
     )
     argument_parser.add_argument(
-        "--jobs", type=int, default=int(os.environ.get("MUTATION_JOBS", usable_processors())), help="mutants at once"
+        "--jobs", type=int, default=int(os.environ.get("MUTATION_JOBS", default_jobs())), help="mutants at once"
     )
     return argument_parser
 

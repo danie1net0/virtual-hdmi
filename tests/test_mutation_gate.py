@@ -119,6 +119,28 @@ class UsableProcessorsTest(unittest.TestCase):
         self.assertEqual(gate.usable_processors.__defaults__, (gate.CPU_QUOTA, os))
 
 
+class DefaultJobsTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.quota_file = Path(temporary.name) / "cpu.max"
+
+    def test_two_on_a_machine_of_many_processors(self):
+        self.assertEqual(gate.MAXIMUM_DEFAULT_JOBS, 2)
+        self.assertEqual(gate.default_jobs(self.quota_file, operating_system(28, affinity=28)), 2)
+
+    def test_two_with_exactly_two_processors(self):
+        self.assertEqual(gate.default_jobs(self.quota_file, operating_system(16, affinity=2)), 2)
+
+    def test_fewer_when_the_gate_may_use_fewer(self):
+        self.assertEqual(gate.default_jobs(self.quota_file, operating_system(16, affinity=1)), 1)
+        self.quota_file.write_text("100000 100000\n")
+        self.assertEqual(gate.default_jobs(self.quota_file, operating_system(16)), 1)
+
+    def test_reads_the_cgroup_of_this_system(self):
+        self.assertEqual(gate.default_jobs.__defaults__, (gate.CPU_QUOTA, os))
+
+
 class ParserTest(unittest.TestCase):
     def test_defaults(self):
         parsed = options([])
@@ -126,7 +148,7 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(parsed.base, "origin/master")
         self.assertFalse(parsed.all)
         self.assertEqual(parsed.shard, (0, 1))
-        self.assertEqual(parsed.jobs, gate.usable_processors())
+        self.assertEqual(parsed.jobs, gate.default_jobs())
 
     def test_the_environment_sets_the_defaults(self):
         environment = {"MUTATION_BASE": "abc", "MUTATION_SCOPE": "all", "MUTATION_SHARD": "1/4", "MUTATION_JOBS": "3"}
@@ -309,7 +331,7 @@ class MainTest(unittest.TestCase):
             _status, output, run = main(["a.py"], [], root)
 
         self.assertEqual(output.splitlines()[0], "Mutation of a.py: 2 mutants.")
-        self.assertEqual(run.call_args.args[2], gate.usable_processors())
+        self.assertEqual(run.call_args.args[2], gate.default_jobs())
 
     def test_the_root_is_the_project(self):
         self.assertEqual(gate.ROOT, ROOT)

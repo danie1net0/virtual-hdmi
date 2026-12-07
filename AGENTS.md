@@ -81,7 +81,8 @@ must list every new script and shell test). A change to `SHELL_TESTS` pulls in e
 tests it changed, and one to `tests/mutation/python_mutants.py` every Python source; one to the
 shell mutants, the runner or `shell_coverage.py` pulls in no script (hours), and the scheduled full
 run covers it. `MUTATION_SCOPE=all` mutates everything: minutes for
-Python, hours for the scripts. An equivalent mutant is not excluded: rewrite the code until it is
+Python, hours for the scripts. It tests two mutants at once (`MUTATION_JOBS` sets more), so it
+never takes the whole machine. An equivalent mutant is not excluded: rewrite the code until it is
 gone. `SKIP_MUTATION=1 bash tests/run.sh` leaves the gate out. The gate refuses to run as root and
 puts `sudo`, `doas` and `pkexec` stubs that refuse first in the tests' `PATH`, so no mutant reaches
 the real system.
