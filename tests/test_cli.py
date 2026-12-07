@@ -44,6 +44,23 @@ class Backend(displays.Backend):
         self.last_change = change
 
 
+class AddingBackend(Backend):
+    """A Backend whose display tool adds modes, as xrandr: add_mode lists a mode of the timing's size,
+    unless lists_added is False."""
+
+    adds_modes = True
+
+    def __init__(self, outputs, lists_added=True):
+        super().__init__(outputs)
+        self.lists_added = lists_added
+        self.added = []
+
+    def add_mode(self, connector, timing):
+        self.added.append((connector, timing))
+        if self.lists_added:
+            self._outputs[connector].append(mode(f"{timing.width}x{timing.height}@{timing.refresh:.2f}"))
+
+
 class CliTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -465,6 +482,41 @@ class CliTest(unittest.TestCase):
         call.assert_not_called()
         self.assertEqual(self.backend.applied, [])
 
+    def test_new_size_without_the_virtual_monitor_is_added_through_xrandr(self):
+        self.backend = AddingBackend({"Virtual-1": [mode("1280x800@74.99", current=True)]})
+        self.tools = {}
+        with mock.patch.object(displays, "command_line_connector", return_value=None):
+            code, standard_output, error_output, call, _sleep = self.run_size(["--size", "3440x1440"])
+
+        timing = cli.edid.parse_mode("3440x1440")
+        added_id = f"3440x1440@{timing.refresh:.2f}"
+        self.assertEqual((code, error_output), (0, ""))
+        self.assertEqual(standard_output, f"Adding 3440x1440 to Virtual-1\napplied {added_id} on Virtual-1\n")
+        self.assertEqual(self.backend.added, [("Virtual-1", timing)])
+        self.assertEqual(self.backend.applied, [("Virtual-1", added_id)])
+        self.assertEqual(choice.load()[:2], ("Virtual-1", added_id))
+        call.assert_not_called()
+
+    def test_new_size_with_the_virtual_monitor_gets_an_edid_also_through_xrandr(self):
+        # The EDID stays at every boot, while a mode xrandr adds lasts until the X server ends
+        self.backend = AddingBackend({"HDMI-1": [mode("2560x1080@59.98", current=True)]})
+        code, standard_output, _error_output, call, _sleep = self.run_size(["--size", "2880x1800"])
+
+        self.assertEqual(code, 0)
+        self.assertTrue(standard_output.startswith("Giving the virtual monitor an EDID with 2880x1800\n"))
+        self.assertEqual(self.backend.added, [])
+        call.assert_called_once()
+
+    def test_new_size_xrandr_does_not_list_fails(self):
+        self.backend = AddingBackend({"Virtual-1": [mode("1280x800@74.99", current=True)]}, lists_added=False)
+        with mock.patch.object(displays, "command_line_connector", return_value=None):
+            code, standard_output, error_output, call, _sleep = self.run_size(["--size", "3440x1440"])
+
+        self.assertEqual((code, standard_output), (1, "Adding 3440x1440 to Virtual-1\n"))
+        self.assertEqual(error_output, "Virtual-1 does not list 3440x1440; see virtual-monitor --list\n")
+        self.assertEqual(self.backend.applied, [])
+        call.assert_not_called()
+
     def test_new_size_needs_the_virtual_monitors_output(self):
         """wlr-randr, KScreen and cosmic-randr leave out the virtual monitor's output while it is off: the
         new EDID would go to it while --size waited on the panel, the only output listed."""
@@ -485,6 +537,13 @@ class CliTest(unittest.TestCase):
 
         self.assertEqual((code, standard_output, error_output), (0, "applied 1280x720@60.00 on eDP-1\n", ""))
         self.assertEqual(self.backend.applied, [("eDP-1", "1280x720@60.00")])
+        call.assert_not_called()
+
+    def test_new_size_needs_sudo_or_doas_for_the_edid(self):
+        self.tools = {}
+        code, standard_output, error_output, call, _sleep = self.run_size(["--size", "2880x1800"])
+
+        self.assertEqual((code, standard_output, error_output), (1, "", cli.NO_ELEVATION + "\n"))
         call.assert_not_called()
 
     def test_new_size_whose_edid_cannot_be_written(self):

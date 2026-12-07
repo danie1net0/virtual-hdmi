@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from virtual_monitor import displays
+from virtual_monitor import displays, edid
 from tests import fake_gi
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1245,6 +1245,46 @@ class CommandBackendsTest(unittest.TestCase):
         outputs = displays.parse_xrandr(text)
         self.assertEqual(list(outputs), ["HDMI-1", "VGA-1"])
         self.assertEqual([mode.id for mode in outputs["VGA-1"]], ["1024x768@60.00"])
+
+    def test_xrandr_mode_line_lays_out_the_timing_as_the_edid(self):
+        timing = edid.Timing(3440, 1440, 319750, 3600, 1481)
+        self.assertEqual(
+            displays.xrandr_mode_line(timing),
+            ["319.75", "3440", "3488", "3520", "3600", "1440", "1443", "1453", "1481", "+hsync", "+vsync"],
+        )
+
+    def test_only_xrandr_adds_modes(self):
+        self.assertTrue(displays.XrandrBackend.adds_modes)
+        self.assertFalse(displays.Backend.adds_modes)
+        self.assertFalse(displays.WlrBackend.adds_modes)
+
+    def test_xrandr_adds_a_mode_named_after_its_size(self):
+        timing = edid.Timing(3440, 1440, 319750, 3600, 1481)
+        with mock.patch.object(displays, "run", return_value="") as run:
+            displays.XrandrBackend().add_mode("Virtual-1", timing)
+
+        self.assertEqual(
+            run.call_args_list,
+            [
+                mock.call(["xrandr", "--newmode", "3440x1440", *displays.xrandr_mode_line(timing)]),
+                mock.call(["xrandr", "--addmode", "Virtual-1", "3440x1440"]),
+            ],
+        )
+
+    def test_xrandr_attaches_a_mode_of_that_name_the_session_has(self):
+        timing = edid.Timing(3440, 1440, 319750, 3600, 1481)
+        refused = [displays.DisplayError("xrandr --newmode: BadName"), ""]
+        with mock.patch.object(displays, "run", side_effect=refused) as run:
+            displays.XrandrBackend().add_mode("Virtual-1", timing)
+
+        self.assertEqual(run.call_args_list[-1], mock.call(["xrandr", "--addmode", "Virtual-1", "3440x1440"]))
+
+    def test_xrandr_fails_when_it_cannot_attach_the_mode(self):
+        timing = edid.Timing(3440, 1440, 319750, 3600, 1481)
+        refused = ["", displays.DisplayError("xrandr --addmode: BadMatch")]
+        with mock.patch.object(displays, "run", side_effect=refused):
+            with self.assertRaisesRegex(displays.DisplayError, "^xrandr --addmode: BadMatch$"):
+                displays.XrandrBackend().add_mode("Virtual-1", timing)
 
     def test_xrandr_finds_the_virtual_monitor_by_its_edid(self):
         backend = displays.XrandrBackend()

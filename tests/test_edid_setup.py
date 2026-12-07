@@ -406,3 +406,27 @@ class CustomSizeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AddingBackend(ModesBackend):
+    """A ModesBackend whose display tool adds modes: add_mode moves on to the next answer."""
+
+    adds_modes = True
+
+    def add_mode(self, connector, timing):
+        self.added = (connector, timing)
+        self.calls += 1
+
+
+class AddSizeTest(unittest.TestCase):
+    def test_adds_the_size_and_returns_its_mode(self):
+        timing = edid.parse_mode("3440x1440")
+        backend = AddingBackend([listed(1920, 1080, 60.0)], [listed(1920, 1080, 60.0), listed(3440, 1440, 59.97)])
+
+        self.assertEqual(edid_setup.add_size(backend, "HDMI-1", timing), listed(3440, 1440, 59.97))
+        self.assertEqual(backend.added, ("HDMI-1", timing))
+
+    def test_none_when_the_output_still_does_not_list_it(self):
+        backend = AddingBackend([listed(1920, 1080, 60.0)])
+
+        self.assertIsNone(edid_setup.add_size(backend, "HDMI-1", edid.parse_mode("3440x1440")))

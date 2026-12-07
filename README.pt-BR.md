@@ -89,7 +89,9 @@ na hora, sem reboot: a saída desliga por dois segundos e volta com ele, e ele f
 Isso precisa de um driver que deixe trocar o EDID do kernel (não os módulos próprios da NVIDIA)
 e de um kernel sem lockdown, que recusa a troca (o Secure Boot o liga em algumas distribuições);
 nesses casos, ponha o tamanho em `--modes` e reinicie. O cabeçalho de
-[scripts/set-edid.sh](scripts/set-edid.sh) diz como voltar ao EDID instalado.
+[scripts/set-edid.sh](scripts/set-edid.sh) diz como voltar ao EDID instalado. No X11 sem o monitor
+virtual instalado, como numa máquina virtual, o xrandr acrescenta o tamanho, sem senha, e o login o
+acrescenta de novo.
 
 Ou use o terminal (num clone, `python3 virtual-monitor.py` faz o mesmo):
 

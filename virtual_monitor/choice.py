@@ -17,7 +17,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from virtual_monitor import displays
+from virtual_monitor import displays, edid
 
 LAUNCHER = Path(__file__).resolve().parent.parent / "virtual-monitor.py"
 # The Desktop Entry spec, as install.sh escapes its launcher and autostart: inside the quotes of an
@@ -281,6 +281,23 @@ def remembered_mode(backend, connector, mode_id, size):
     return displays.nearest_rate(backend.modes(connector), size)
 
 
+def added_mode(backend, connector, size):
+    """The remembered size (a Mode.identity) given back to connector by a display tool that adds modes:
+    xrandr forgets a mode it added when the X server ends. None when the tool adds none, or the choice has
+    no size or one beyond the modes an EDID takes."""
+    if size is None or not backend.adds_modes:
+        return None
+
+    width, height, refresh, _variable_rate = size
+    try:
+        timing = edid.best_safe_timing(width, height, refresh)
+    except edid.EdidError:
+        return None
+
+    backend.add_mode(connector, timing)
+    return displays.nearest_rate(backend.modes(connector), size)
+
+
 def restore(backend):
     """Reapplies the remembered choice, if there is one."""
     remembered = load()
@@ -290,7 +307,7 @@ def restore(backend):
     # A new EDID may no longer have it, and kscreen-doctor ends with status 0 on a mode it does not know
     saved_connector, mode_id, size, virtual = remembered
     connector = remembered_connector(backend, saved_connector, virtual)
-    mode = remembered_mode(backend, connector, mode_id, size)
+    mode = remembered_mode(backend, connector, mode_id, size) or added_mode(backend, connector, size)
     if mode is None:
         raise displays.DisplayError(f"{saved_connector} no longer lists the remembered mode {mode_id}")
 

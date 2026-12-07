@@ -213,6 +213,13 @@ def wait_for_size(backend, connector, timing, before):
     return new_size_mode(listed_modes(backend, connector), timing, before, True)
 
 
+def add_size(backend, connector, timing):
+    """Gives connector, which does not list the size of timing, a mode of it through the display tool
+    (Backend.add_mode, with no EDID) and returns that mode; None when the output still does not list it."""
+    backend.add_mode(connector, timing)
+    return size_mode(backend.modes(connector), timing)
+
+
 def set_command(edid_path, connector, elevate):
     """The command that gives connector the EDID in edid_path right away, through elevate."""
     return [*elevate, "bash", str(SET_SCRIPT), str(edid_path), connector]

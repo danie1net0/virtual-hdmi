@@ -43,7 +43,8 @@ REVERT_SECONDS = 15
 REFRESH_DELAY_MILLISECONDS = 600
 SIZE_HELP = (
     "Any size, like the screen of the computer you connect from: WIDTHxHEIGHT. One that is not in the "
-    "list gets a new EDID right away and asks for the administrator password."
+    "list gets a new EDID right away and asks for the administrator password; on X11 with no virtual "
+    "monitor, as in a virtual machine, xrandr adds it instead."
 )
 # pkexec's own exit statuses: 126 when the user dismissed the password prompt, 127 when not authorized,
 # and also when no polkit authentication agent runs to ask for the password (sway, labwc, Hyprland,
@@ -677,6 +678,10 @@ class Window(Adw.ApplicationWindow):
             self.report(f"Failed: {error}")
             return
 
+        if refusal and self.backend.adds_modes:
+            self.add_size(timing)
+            return
+
         if refusal:
             self.report(refusal)
             return
@@ -690,6 +695,22 @@ class Window(Adw.ApplicationWindow):
         pending = PendingSize(text, timing, self.mode_on_screen(), before)
         self.waiting_size = pending
         self.run_script(command, functools.partial(self.after_size, pending))
+
+    def add_size(self, timing):
+        """Gives the output the size of timing through the display tool (xrandr), with no EDID or
+        password, and switches to it."""
+        previous = self.mode_on_screen()
+        try:
+            mode = edid_setup.add_size(self.backend, self.connector, timing)
+        except Exception as error:  # xrandr refused the mode
+            self.report(f"Failed: {error}")
+            return
+
+        if mode is None:
+            self.report(f"The desktop does not list {timing.width}×{timing.height}")
+            return
+
+        self.switch_to(mode, previous)
 
     def after_size(self, pending, status, output):
         if status != 0:

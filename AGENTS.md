@@ -34,7 +34,9 @@ modules) are notes, not defaults.
 - `virtual_monitor/edid_setup.py`: picks the output for the EDID (the one at boot, else a free
   external one from `/sys/class/drm`, HDMI first) and builds the `install-edid.sh` command that
   `--install-edid` (sudo or doas) and the window (pkexec) run; for `--size` and the Other size row, the
-  EDID with the size first and the default modes after it, and the `set-edid.sh` command.
+  EDID with the size first and the default modes after it, and the `set-edid.sh` command; where no
+  new EDID can give the size (no virtual monitor at this boot), a backend that `adds_modes` (xrandr)
+  adds it with `add_mode`, and `--restore` adds it again at login.
 - `assets/`: app icon, README banners and screenshot, GitHub social preview (SVG source and the
   1280×640 PNG uploaded in Settings) and the GitLab project avatar.
 - `install.sh`: per-user install of app, icon, launcher and the `~/.local/bin/virtual-monitor`

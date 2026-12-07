@@ -212,18 +212,34 @@ def switch(arguments, backend, connector, mode, standard_output):
     return 0
 
 
+def add_size(timing, backend, connector, standard_output, error_output):
+    """Gives connector the size of timing through the display tool (xrandr) and returns its mode; None
+    after saying why not."""
+    size = f"{timing.width}x{timing.height}"
+    print(f"Adding {size} to {connector}", file=standard_output)
+    mode = edid_setup.add_size(backend, connector, timing)
+    if mode is None:
+        print(f"{connector} does not list {size}; see virtual-monitor --list", file=error_output)
+
+    return mode
+
+
 def set_size(text, timing, backend, connector, before, standard_output, error_output):
     """Gives the virtual monitor an EDID with the size in text and returns its mode once the desktop
     lists it (before is the listing of the output before the change, edid_setup.listing); None after
-    saying why not (set-edid.sh says it when it fails)."""
+    saying why not (set-edid.sh says it when it fails). Where no new EDID can give it, as with no
+    virtual monitor at this boot, a display tool that adds modes (xrandr) gives it instead."""
+    refusal = edid_setup.size_refusal(backend, connector, f"{timing.width}x{timing.height}")
+    if refusal and backend.adds_modes:
+        return add_size(timing, backend, connector, standard_output, error_output)
+
+    if refusal:
+        print(refusal, file=error_output)
+        return None
+
     elevation = elevate()
     if elevation is None:
         print(NO_ELEVATION, file=error_output)
-        return None
-
-    refusal = edid_setup.size_refusal(backend, connector, f"{timing.width}x{timing.height}")
-    if refusal:
-        print(refusal, file=error_output)
         return None
 
     try:

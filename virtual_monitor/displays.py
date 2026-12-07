@@ -826,6 +826,9 @@ def nearest_rate(modes, identity):
 class Backend:
     """Base of the backends: each one has name, requirement(), outputs() and apply(change)."""
 
+    # Whether add_mode gives an output a mode it does not list, with no new EDID
+    adds_modes = False
+
     def connectors(self):
         return list(self.outputs())
 
@@ -847,8 +850,28 @@ class Backend:
         return next((mode for mode in self.modes(connector) if mode.identity == identity), None)
 
 
+def xrandr_mode_line(timing):
+    """The clock and timings that xrandr --newmode takes for timing (an edid.Timing), laid out as the
+    virtual monitor's EDID lays out its modes."""
+    horizontal_sync = timing.width + edid.HORIZONTAL_FRONT_PORCH
+    vertical_sync = timing.height + edid.VERTICAL_FRONT_PORCH
+    numbers = [
+        timing.clock_khz / 1000,
+        timing.width,
+        horizontal_sync,
+        horizontal_sync + edid.HORIZONTAL_SYNC_WIDTH,
+        timing.horizontal_total,
+        timing.height,
+        vertical_sync,
+        vertical_sync + edid.VERTICAL_SYNC_WIDTH,
+        timing.vertical_total,
+    ]
+    return [*(f"{number:g}" for number in numbers), "+hsync", "+vsync"]
+
+
 class XrandrBackend(Backend):
     name = "X11 (xrandr)"
+    adds_modes = True
 
     @staticmethod
     def requirement():
@@ -877,6 +900,16 @@ class XrandrBackend(Backend):
         size, rate = change.mode_id.split("@")
         run(["xrandr", "--output", change.connector, "--mode", size, "--rate", rate], timeout=APPLY_TIMEOUT_SECONDS)
         set_xfce_dpi(change.scale)
+
+    def add_mode(self, connector, timing):
+        """Gives connector a mode of timing (an edid.Timing), named WIDTHxHEIGHT as xrandr names the modes
+        it lists. The X server refuses a second mode of a name it has, as the one an earlier --size made
+        in this session: --addmode then attaches that one. The mode lasts until the X server ends."""
+        name = f"{timing.width}x{timing.height}"
+        with contextlib.suppress(DisplayError):
+            run(["xrandr", "--newmode", name, *xrandr_mode_line(timing)])
+
+        run(["xrandr", "--addmode", connector, name])
 
 
 def wlr_mode(mode_id):

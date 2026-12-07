@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from virtual_monitor import choice, displays
+from virtual_monitor import choice, displays, edid
 
 ROOT = Path(__file__).resolve().parent.parent
 IPAD = displays.Mode("ipad", 2360, 1640, 60.0, True, False)
@@ -55,6 +55,27 @@ class Backend(displays.Backend):
     def apply(self, change):
         self.applied.append((change.connector, change.mode_id))
         self.last_change = change
+
+
+class AddingBackend(Backend):
+    """A Backend whose display tool adds modes, as xrandr: add_mode lists the mode "added", of the
+    timing's size and rate."""
+
+    adds_modes = True
+
+    def __init__(self):
+        super().__init__()
+        self.added = []
+
+    def outputs(self):
+        outputs = super().outputs()
+        for _connector, timing in self.added:
+            outputs["HDMI-1"].append(displays.Mode("added", timing.width, timing.height, round(timing.refresh, 2), False, False))
+
+        return outputs
+
+    def add_mode(self, connector, timing):
+        self.added.append((connector, timing))
 
 
 class ConfigurationFolderTest(unittest.TestCase):
@@ -582,6 +603,33 @@ class ApplyRestoreTest(SaveLoadTest):
 
         choice.restore(backend)
         self.assertEqual(backend.applied, [("HDMI-1", "wide")])
+
+    def test_restore_adds_a_size_xrandr_forgot_back(self):
+        # xrandr forgets a mode it added when the X server ends, at the next login
+        choice.save("HDMI-1", displays.Mode("2880x1800@56.30", 2880, 1800, 56.30, False, False))
+        backend = AddingBackend()
+
+        choice.restore(backend)
+        self.assertEqual(backend.added, [("HDMI-1", edid.best_safe_timing(2880, 1800, 56.30))])
+        self.assertEqual(backend.applied, [("HDMI-1", "added")])
+
+    def test_restore_does_not_add_a_size_beyond_an_edid(self):
+        choice.save("HDMI-1", displays.Mode("9000x9000@60.00", 9000, 9000, 60.0, False, False))
+        backend = AddingBackend()
+
+        with self.assertRaisesRegex(displays.DisplayError, "^HDMI-1 no longer lists the remembered mode"):
+            choice.restore(backend)
+
+        self.assertEqual(backend.added, [])
+
+    def test_restore_of_a_choice_without_size_adds_nothing(self):
+        self.save_any({"connector": "HDMI-1", "mode": "gone"})
+        backend = AddingBackend()
+
+        with self.assertRaisesRegex(displays.DisplayError, "^HDMI-1 no longer lists the remembered mode gone$"):
+            choice.restore(backend)
+
+        self.assertEqual(backend.added, [])
 
     def test_restore_of_a_mode_the_output_no_longer_lists_fails(self):
         for saved in (displays.Mode("wide", 1280, 1024, 59.24, False, False), {"connector": "HDMI-1", "mode": "gone"}):

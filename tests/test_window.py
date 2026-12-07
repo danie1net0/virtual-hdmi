@@ -1209,6 +1209,58 @@ class SizeTest(WindowTestCase):
         self.assertEqual(fake_gi.Subprocess.created, [])
         self.assertTrue(window.size_entry.sensitive)
 
+    def adding_backend(self, lists_added=True, error=None):
+        """The backend as xrandr: it adds modes, listing one of the timing's size unless lists_added is
+        False, or failing with error."""
+        backend = self.backend
+        backend.adds_modes = True
+
+        def add_mode(connector, timing):
+            if error:
+                raise error
+
+            if lists_added:
+                backend._outputs[connector].append(mode("3440x1200@59.97", timing.width, timing.height, round(timing.refresh, 2)))
+
+        backend.add_mode = add_mode
+        self.command_line = None
+
+    def test_new_size_without_the_virtual_monitor_is_added_through_xrandr(self):
+        self.adding_backend()
+        window = self.window()
+        self.type_size(window, "3440x1200")
+
+        self.assertEqual(self.backend.applied, [("HDMI-1", "3440x1200@59.97")])
+        self.assertEqual(window.pending.previous.id, "2560x1080@59.98")
+        self.assertEqual(fake_gi.Subprocess.created, [])
+
+    def test_new_size_with_the_virtual_monitor_gets_an_edid_also_through_xrandr(self):
+        # The EDID stays at every boot, while a mode xrandr adds lasts until the X server ends
+        self.adding_backend()
+        self.command_line = "HDMI-A-1"
+        window = self.window()
+        self.type_size(window, "2880x1800")
+
+        self.assertEqual(len(fake_gi.Subprocess.created), 1)
+        self.assertEqual(self.backend.applied, [])
+
+    def test_new_size_xrandr_does_not_list_says_so(self):
+        self.adding_backend(lists_added=False)
+        window = self.window()
+        self.type_size(window, "3440x1200")
+
+        self.assertEqual(reports()[-1], "The desktop does not list 3440×1200")
+        self.assertEqual(self.backend.applied, [])
+        self.assertEqual(fake_gi.Subprocess.created, [])
+
+    def test_new_size_xrandr_refuses_says_so(self):
+        self.adding_backend(error=displays.DisplayError("xrandr --addmode: BadMatch"))
+        window = self.window()
+        self.type_size(window, "3440x1200")
+
+        self.assertEqual(reports()[-1], "Failed: xrandr --addmode: BadMatch")
+        self.assertEqual(self.backend.applied, [])
+
     def test_new_size_needs_the_virtual_monitors_output(self):
         """wlr-randr, KScreen and cosmic-randr leave out the virtual monitor's output while it is off: the
         new EDID would go to it while the window waited on the panel, the only output listed."""

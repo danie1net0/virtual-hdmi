@@ -88,7 +88,9 @@ away, with no reboot: the output goes off for two seconds and comes back with it
 at every boot. This needs a driver that lets the kernel's EDID be replaced (not NVIDIA's own
 modules) and no kernel lockdown, which refuses the write (Secure Boot turns it on in some
 distributions); there, add the size to `--modes` and reboot. The header of
-[scripts/set-edid.sh](scripts/set-edid.sh) says how to go back to the installed EDID.
+[scripts/set-edid.sh](scripts/set-edid.sh) says how to go back to the installed EDID. On X11 with no
+virtual monitor installed, as in a virtual machine, xrandr adds the size instead, with no password,
+and the login adds it again.
 
 Or use the terminal (from a clone, `python3 virtual-monitor.py` does the same):
 
