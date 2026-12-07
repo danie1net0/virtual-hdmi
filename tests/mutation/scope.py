@@ -2,9 +2,11 @@
 Which files the mutation gate mutates, and which tests run against the mutants of each one.
 
 The gate mutates the files that changed since a base revision. A changed test pulls in the code it
-tests: a Python test (or tests/snapshots, or a Python helper in tests/) pulls in every Python
-source, since the whole Python suite runs in under two seconds; a shell test or its snapshot pulls
-in the scripts it tests; tests/shell/lib.sh pulls in every script.
+tests: a Python test the Python sources it imports or names (tests/snapshots counts as
+tests/test_interface_texts.py, and a deleted test or another Python helper in tests/ pulls in every
+Python source); a shell test or its snapshot pulls in the scripts it tests; tests/shell/lib.sh pulls
+in every script. Each mutant of a Python source still runs against the whole Python suite: which
+sources a test pulls in only keeps a pipeline from mutating them all for every test it changes.
 
 The gate's own files are mutated themselves, with two more: a change to SHELL_TESTS in this file
 pulls in each script whose list of tests changed, and a change to python_mutants.py every Python
@@ -13,9 +15,11 @@ mutating them all takes hours; the scheduled run that mutates everything covers 
 """
 
 import ast
+import itertools
 import re
 import subprocess
 import sys
+from pathlib import PurePosixPath
 
 PYTHON_SOURCES = ("virtual-monitor.py", "virtual_monitor/*.py", "tests/shell/shell_coverage.py", "tests/mutation/*.py")
 PYTHON_TESTS = (sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "--failfast")
@@ -34,7 +38,10 @@ SHELL_TESTS = {
 SHELL_LIBRARY = "tests/shell/lib.sh"
 SCOPE = "tests/mutation/scope.py"
 PYTHON_MUTANTS = "tests/mutation/python_mutants.py"
-PYTHON_TEST = re.compile(r"tests/([^/]+\.py|snapshots/.+)")
+PYTHON_TEST = re.compile(r"tests/test_\w+\.py")
+PYTHON_HELPER = re.compile(r"tests/[^/]+\.py")
+SNAPSHOT = re.compile(r"tests/snapshots/.+")
+SNAPSHOT_TEST = "tests/test_interface_texts.py"
 SHELL_TEST = re.compile(r"tests/shell/(snapshots/)?(?P<name>test_\w+)\.(sh|txt)")
 
 
@@ -103,9 +110,62 @@ def shell_test(path):
     return f"tests/shell/{found['name']}.sh"
 
 
-def affected_by(path, sources):
-    # New mutation operators give every Python source new mutants, and the Python suite is quick
-    if path == PYTHON_MUTANTS or PYTHON_TEST.fullmatch(path):
+def dotted_prefixes(name):
+    """a.b.c, and the packages a and a.b that importing it imports too."""
+    return set(itertools.accumulate(name.split("."), lambda package, part: f"{package}.{part}"))
+
+
+def named_by(node):
+    """The modules and files a node of a test names: what it imports, with the packages around it,
+    and its constants, among them the strings through which runpy runs a module or a file (only a
+    string can equal a name)."""
+    if isinstance(node, ast.Import):
+        return {prefix for alias in node.names for prefix in dotted_prefixes(alias.name)}
+
+    if isinstance(node, ast.ImportFrom):
+        # A relative import has no module; the tests import by absolute names
+        module = str(node.module)
+        return dotted_prefixes(module) | {f"{module}.{alias.name}" for alias in node.names}
+
+    if isinstance(node, ast.Constant):
+        return {node.value}
+
+    return set()
+
+
+def source_names(source):
+    """What a test names to reach source: its module, its file name, and for __init__.py and
+    __main__.py its package (runpy runs a package's __main__.py)."""
+    path = PurePosixPath(source)
+    names = {".".join(path.with_suffix("").parts), path.name}
+    if path.stem in ("__init__", "__main__"):
+        names.add(".".join(path.parent.parts))
+
+    return names
+
+
+def tested_sources(root, test, sources):
+    """The Python sources test names, or all of them when test is gone, since what it tested is not
+    known."""
+    python = [source for source in sources if source.endswith(".py")]
+    try:
+        tree = ast.parse((root / test).read_text())
+    except FileNotFoundError:
+        return python
+
+    named = {name for node in ast.walk(tree) for name in named_by(node)}
+    return [source for source in python if source_names(source) & named]
+
+
+def affected_by(root, path, sources):
+    if SNAPSHOT.fullmatch(path):
+        return tested_sources(root, SNAPSHOT_TEST, sources)
+
+    if PYTHON_TEST.fullmatch(path):
+        return tested_sources(root, path, sources)
+
+    # New mutation operators give every Python source new mutants, and a helper may serve any test
+    if path == PYTHON_MUTANTS or PYTHON_HELPER.fullmatch(path):
         return [source for source in sources if source.endswith(".py")]
 
     if path in sources:
@@ -129,5 +189,5 @@ def affected_by(path, sources):
 def affected(root, changed):
     """The files to mutate for the changed files, in the order of everything()."""
     sources = everything(root)
-    found = {source for path in changed for source in affected_by(path, sources)}
+    found = {source for path in changed for source in affected_by(root, path, sources)}
     return [source for source in sources if source in found]

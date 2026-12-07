@@ -76,8 +76,10 @@ and a non-root user (on macOS use the container in the script header).
 
 `bash tests/check-mutations.sh` is the mutation gate (`tests/mutation/`, standard library only, Python 3.12 or later): it
 mutates the files changed since `origin/master` (or `MUTATION_BASE`) and fails if any mutant
-survives. A changed Python test pulls in every Python source (the suite takes two seconds), and a
-shell test or its snapshot the scripts it tests (`SHELL_TESTS` in `tests/mutation/scope.py`, which
+survives. A changed Python test pulls in the Python sources it imports or names in a string (a
+snapshot in `tests/snapshots` counts as `tests/test_interface_texts.py`; a deleted test or another
+helper in `tests/` pulls in every Python source), while each mutant still runs the whole Python
+suite; a shell test or its snapshot the scripts it tests (`SHELL_TESTS` in `tests/mutation/scope.py`, which
 must list every new script and shell test). A change to `SHELL_TESTS` pulls in each script whose
 tests it changed, and one to `tests/mutation/python_mutants.py` every Python source; one to the
 shell mutants, the runner or `shell_coverage.py` pulls in no script (hours), and the scheduled full
@@ -89,7 +91,8 @@ puts `sudo`, `doas` and `pkexec` stubs that refuse first in the tests' `PATH`, s
 the real system.
 
 `.gitlab-ci.yml` runs the tests on Python 3.9 and 3.13 and on bash 3.2 (the `bash:3.2` image),
-coverage on 3.13 and the mutation gate in two slices (`MUTATION_SHARD`), for every push and MR. A
+coverage on 3.13 and the mutation gate in two slices (`MUTATION_SHARD`, each with `MUTATION_JOBS` set
+to the processors the job may use), for every push and MR. A
 branch is checked from where it left `master`, a push to `master` only for what it adds, and a
 pipeline schedule mutates every file.
 Every job runs on the Docker runner (tag `docker`; the test jobs as a non-root user, and

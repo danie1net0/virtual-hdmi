@@ -159,10 +159,18 @@ class AffectedTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(scope.affected(ROOT, [path]), [path])
 
-    def test_a_python_test_pulls_in_every_python_source(self):
-        for path in ("tests/test_cli.py", "tests/fake_gi.py", "tests/snapshots/messages.txt"):
-            with self.subTest(path=path):
-                self.assertEqual(scope.affected(ROOT, [path]), PYTHON)
+    def test_a_python_test_pulls_in_the_sources_it_imports(self):
+        package = ["virtual_monitor/__init__.py", "virtual_monitor/__main__.py"]
+        self.assertEqual(scope.affected(ROOT, ["tests/test_session.py"]), [*package, "virtual_monitor/session.py"])
+
+    def test_a_snapshot_pulls_in_what_the_interface_texts_test_imports(self):
+        snapshot = scope.affected(ROOT, ["tests/snapshots/messages.txt"])
+        self.assertEqual(snapshot, scope.affected(ROOT, [scope.SNAPSHOT_TEST]))
+        self.assertIn("virtual_monitor/window.py", snapshot)
+        self.assertNotIn("virtual_monitor/session.py", snapshot)
+
+    def test_a_python_helper_pulls_in_every_python_source(self):
+        self.assertEqual(scope.affected(ROOT, ["tests/fake_gi.py"]), PYTHON)
 
     def test_the_shell_library_pulls_in_every_script(self):
         self.assertEqual(scope.affected(ROOT, ["tests/shell/lib.sh"]), SHELL)
@@ -191,6 +199,59 @@ class AffectedTest(unittest.TestCase):
     def test_keeps_the_order_of_everything_without_repeats(self):
         changed = ["scripts/set-edid.sh", "virtual_monitor/edid.py", "scripts/set-edid.sh"]
         self.assertEqual(scope.affected(ROOT, changed), ["virtual_monitor/edid.py", "scripts/set-edid.sh"])
+
+
+class TestedSourcesTest(unittest.TestCase):
+    SOURCES = [
+        "virtual-monitor.py",
+        "virtual_monitor/__init__.py",
+        "virtual_monitor/__main__.py",
+        "virtual_monitor/cli.py",
+        "virtual_monitor/edid.py",
+        "tests/mutation/__main__.py",
+        "tests/shell/shell_coverage.py",
+        "scripts/set-edid.sh",
+    ]
+
+    def sources_of(self, code):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "tests").mkdir()
+            (root / "tests/test_example.py").write_text(code)
+            return scope.tested_sources(root, "tests/test_example.py", self.SOURCES)
+
+    def test_a_from_import_names_the_module_and_its_package(self):
+        self.assertEqual(
+            self.sources_of("from virtual_monitor import cli\n"),
+            ["virtual_monitor/__init__.py", "virtual_monitor/__main__.py", "virtual_monitor/cli.py"],
+        )
+
+    def test_an_import_names_the_module_and_its_packages(self):
+        self.assertEqual(
+            self.sources_of("import virtual_monitor.edid as edid\n"),
+            ["virtual_monitor/__init__.py", "virtual_monitor/__main__.py", "virtual_monitor/edid.py"],
+        )
+
+    def test_a_string_names_a_module_or_a_file(self):
+        """runpy runs a module or a file by its name."""
+        code = 'runpy.run_module("tests.mutation")\nrunpy.run_path(ROOT / "shell_coverage.py")\nLAUNCHER = "virtual-monitor.py"\n'
+        self.assertEqual(self.sources_of(code), ["virtual-monitor.py", "tests/mutation/__main__.py", "tests/shell/shell_coverage.py"])
+
+    def test_names_nothing_else(self):
+        self.assertEqual(self.sources_of('import os\nfrom . import helpers\nCOUNT = 3\nNAME = "cli"\nimport virtual_monitor_extra\n'), [])
+
+    def test_a_deleted_test_pulls_in_every_python_source(self):
+        self.assertEqual(scope.tested_sources(ROOT, "tests/test_gone.py", self.SOURCES), self.SOURCES[:-1])
+
+    def test_source_names(self):
+        self.assertEqual(scope.source_names("virtual_monitor/cli.py"), {"virtual_monitor.cli", "cli.py"})
+        self.assertEqual(
+            scope.source_names("virtual_monitor/__init__.py"), {"virtual_monitor.__init__", "__init__.py", "virtual_monitor"}
+        )
+        self.assertEqual(scope.source_names("virtual-monitor.py"), {"virtual-monitor", "virtual-monitor.py"})
+
+    def test_dotted_prefixes(self):
+        self.assertEqual(scope.dotted_prefixes("a.b.c"), {"a", "a.b", "a.b.c"})
 
 
 class ShellTestTest(unittest.TestCase):
