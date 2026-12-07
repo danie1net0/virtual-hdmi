@@ -20,8 +20,9 @@ modules) are notes, not defaults.
   otherwise than the kernel, and else matches the kernel's name),
   `choice.py` (remembered resolution, autostart, and the scale saved per mode size in
   `settings.json`, with `auto_scale` as the default), `session.py` (fills the missing session
-  variables from `/run/user/<uid>` and `/tmp/.X11-unix`, so the app also runs over SSH; `__main__`
-  calls it first), `cli.py`, `window.py` (GTK; a switch goes back after `REVERT_SECONDS` without Keep, and closing the
+  variables from `/run/user/<uid>` and `/tmp/.X11-unix`, so the app also runs over SSH; the X display
+  is one an X cookie file has a cookie for, since its socket's owner does not tell the desktop from an
+  Xvfb; `__main__` calls it first), `cli.py`, `window.py` (GTK; a switch goes back after `REVERT_SECONDS` without Keep, and closing the
   window while Keep is asked closes the question and goes back; failures and hints open a dialog,
   since a libadwaita toast shows one cut line; Restart only with `systemctl` or `loginctl`).
 - `scripts/`: root-only system scripts. All accept `ROOT=` for tests. `install-edid.sh`,

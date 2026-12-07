@@ -8,6 +8,13 @@ from unittest import mock
 from virtual_monitor import session
 
 
+def cookie_entry(number, address=b"tjpr"):
+    """One entry of an X cookie file, as xauth writes it: family 256 (local), then each field after
+    its two-byte length."""
+    fields = (address, number, b"MIT-MAGIC-COOKIE-1", bytes(range(16)))
+    return (256).to_bytes(2, "big") + b"".join(len(field).to_bytes(2, "big") + field for field in fields)
+
+
 class SessionTestCase(unittest.TestCase):
     """A fake /run/user/1000, /tmp/.X11-unix and home, with real Unix sockets (under /tmp: short paths)."""
 
@@ -123,6 +130,45 @@ class MissingVariablesTest(SessionTestCase):
         with mock.patch.object(session, "owner", side_effect=lambda path: owners[path.name]):
             self.assertEqual(self.missing()["DISPLAY"], ":1")
 
+    def test_display_with_a_cookie_comes_before_one_the_user_owns(self):
+        """LightDM runs the desktop's server as root; an Xvfb the user started keeps its cookie elsewhere."""
+        self.make_socket(self.x11 / "X0")
+        self.make_socket(self.x11 / "X98")
+        (self.home / ".Xauthority").write_bytes(cookie_entry(b"0"))
+        owners = {"X0": 0, "X98": 1000}
+        with mock.patch.object(session, "owner", side_effect=lambda path: owners[path.name]):
+            missing = self.missing()
+
+        self.assertEqual((missing["DISPLAY"], missing["XAUTHORITY"]), (":0", str(self.home / ".Xauthority")))
+
+    def test_among_displays_with_a_cookie_the_user_owned_one_comes_first(self):
+        self.make_socket(self.x11 / "X1")
+        self.make_socket(self.x11 / "X2")
+        self.make_socket(self.x11 / "X3")
+        (self.home / ".Xauthority").write_bytes(cookie_entry(b"1") + cookie_entry(b"2"))
+        owners = {"X1": 0, "X2": 1000, "X3": 1000}
+        with mock.patch.object(session, "owner", side_effect=lambda path: owners[path.name]):
+            self.assertEqual(self.missing()["DISPLAY"], ":2")
+
+    def test_a_cookie_without_display_number_is_for_every_display(self):
+        """As GNOME's XWayland writes it."""
+        (self.runtime / "gdm").mkdir()
+        (self.runtime / "gdm/Xauthority").write_bytes(cookie_entry(b"1"))
+        xwayland = self.runtime / ".mutter-Xwaylandauth.ABC123"
+        xwayland.write_bytes(cookie_entry(b""))
+
+        self.assertEqual(self.missing({"DISPLAY": ":0"})["XAUTHORITY"], str(xwayland))
+
+    def test_xauthority_is_the_file_with_the_cookie_of_the_display(self):
+        (self.runtime / "gdm").mkdir()
+        (self.runtime / "gdm/Xauthority").write_bytes(cookie_entry(b"1"))
+        (self.home / ".Xauthority").write_bytes(cookie_entry(b"10") + cookie_entry(b"0"))
+        home, display_manager = self.home / ".Xauthority", self.runtime / "gdm/Xauthority"
+        expected = {":0": home, ":0.0": home, ":1.0": display_manager, ":5": display_manager}
+        for display, cookie in expected.items():
+            with self.subTest(display=display):
+                self.assertEqual(self.missing({"DISPLAY": display})["XAUTHORITY"], str(cookie))
+
     def test_owner_of_a_missing_path(self):
         self.assertIsNone(session.owner(self.base / "gone"))
         self.assertEqual(session.owner(self.base), os.getuid())
@@ -218,6 +264,14 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(session.socket_number(Path("wayland-12"), "wayland-"), 12)
         self.assertIsNone(session.socket_number(Path("wayland-0.lock"), "wayland-"))
         self.assertIsNone(session.socket_number(Path("X0"), "wayland-"))
+
+    def test_cookie_displays(self):
+        self.assertEqual(session.cookie_displays(cookie_entry(b"0") + cookie_entry(b"10", b"")), {b"0", b"10"})
+        self.assertEqual(session.cookie_displays(cookie_entry(b"", b"localhost.localdomain")), {b""})
+        self.assertEqual(session.cookie_displays(b""), set())
+
+    def test_an_unreadable_cookie_file_has_no_displays(self):
+        self.assertEqual(session.read_cookie_displays(Path("/nonexistent/Xauthority")), set())
 
     def test_a_missing_path_accepts_no_connection(self):
         self.assertIs(session.accepts_connection(Path("/nonexistent/socket")), False)
