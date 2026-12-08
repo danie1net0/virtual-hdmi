@@ -3,6 +3,34 @@
 Each `## vX.Y.Z` section becomes the GitLab release of that tag: CI creates the release from it when
 the tag is pushed. Pin a version with `VERSION=vX.Y.Z` (see `get.sh`).
 
+## v0.8.0 (2026-12-08)
+
+- On X11 with no virtual monitor installed, as in a virtual machine, **Other size** and `--size`
+  add a size the output does not list through xrandr, with no password, and the login adds it
+  again. A machine with only built-in or virtual video outputs now says it has no external one,
+  and that a virtual machine needs no virtual monitor.
+- Each mode offers only the scales the desktop accepts (on GNOME, whole ones without fractional
+  scaling), and `--scale` says which one it took. On GNOME, a new mode on one monitor keeps the
+  layout and scales of the others.
+- The output with the virtual monitor's EDID is also found on X11, where drivers name outputs
+  otherwise than the kernel. Over SSH, the app finds the desktop's X display by its cookie, so
+  another program's Xvfb no longer hides it, and a socket left by a crashed compositor no longer
+  passes for a Wayland session.
+- KDE Plasma, sway and other Wayland desktops: kscreen-doctor is tried after cosmic-randr and
+  wlr-randr, every display tool has a time limit, `--apply` refuses a mode the output does not
+  list, and xrandr is refused in a Wayland session, where it would change XWayland's outputs.
+- The window: closing it while Keep is asked goes back to the previous mode, and failures and
+  hints open a dialog instead of a cut-off message.
+- The default EDID keeps every clock between 25 and 340 MHz; `--install-edid` installs it.
+  `install-edid.sh` finds the kernel image on more architectures, checks that the boot image
+  holds the EDID, and merges its kernel parameters with the ones already set. `set-edid.sh`
+  refuses under kernel lockdown, and `auto-login.sh` follows linked configuration files and
+  handles the autologin group and greetd's initial session.
+- Tested with no screen against Xorg, GNOME (Mutter), KDE Plasma (KWin) and sway in
+  `tests/compositors/run.sh`, which CI runs, and in a Debian 13 virtual machine with Xfce.
+- For contributors: the mutation gate tests two mutants at once by default, a changed Python test
+  pulls in only the sources it names, and a weekly CI run mutates every file.
+
 ## v0.7.0 (2026-11-20)
 
 - `virtual-monitor --size WIDTHxHEIGHT` and the window's **Other size** row switch to any size,

@@ -41,7 +41,7 @@ curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/get.sh | bash
 Isso coloca o **Virtual monitor** no menu de apps e o comando `virtual-monitor` em
 `~/.local/bin`, sem sudo. A janela precisa da libadwaita 1.5 ou mais nova (Debian 13, Ubuntu 24.04,
 Fedora 40 ou depois). Rode a mesma linha para atualizar; acrescente `-s -- --uninstall` depois
-de `bash` para remover, ou `VERSION=v0.7.0` antes de `bash` para fixar uma versão
+de `bash` para remover, ou `VERSION=v0.8.0` antes de `bash` para fixar uma versão
 ([CHANGELOG.md](CHANGELOG.md)). Num clone, `bash install.sh` faz o mesmo (`--help` lista as
 opções).
 
