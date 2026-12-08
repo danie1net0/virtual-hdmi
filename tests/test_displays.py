@@ -565,21 +565,41 @@ def fake_processes(test_case, *names):
     test_case.addCleanup(patcher.stop)
 
 
-class SetXfceDpiTest(unittest.TestCase):
-    def test_sets_dpi_from_scale(self):
+def xfconf_command(name, value):
+    return ["xfconf-query", "-c", "xsettings", "-p", name, "-n", "-t", "int", "-s", value]
+
+
+class SetXfceScaleTest(unittest.TestCase):
+    def test_sets_the_window_factor_and_dpi_from_scale(self):
         fake_processes(self, "bash", "xfsettingsd")
         with mock.patch("shutil.which", return_value="/usr/bin/xfconf-query") as which, mock.patch.object(displays, "run") as run:
-            displays.set_xfce_dpi(1.5)
+            displays.set_xfce_scale(2.5)
 
-        run.assert_called_once_with(
-            ["xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI", "-n", "-t", "int", "-s", "144"], timeout=displays.APPLY_TIMEOUT_SECONDS
+        self.assertEqual(
+            run.call_args_list,
+            [
+                mock.call(xfconf_command("/Gdk/WindowScalingFactor", "2"), timeout=displays.APPLY_TIMEOUT_SECONDS),
+                mock.call(xfconf_command("/Xft/DPI", "120"), timeout=displays.APPLY_TIMEOUT_SECONDS),
+            ],
         )
         which.assert_called_once_with("xfconf-query")
+
+    def test_the_window_factor_takes_the_whole_part_and_the_dpi_the_rest(self):
+        """GTK draws the text at the factor times the DPI over 96: factor 2 and DPI 144 is 3x."""
+        self.assertEqual(displays.xfce_scaling(1), (1, 96))
+        self.assertEqual(displays.xfce_scaling(1.5), (1, 144))
+        self.assertEqual(displays.xfce_scaling(1.99), (1, 191))
+        self.assertEqual(displays.xfce_scaling(2), (2, 96))
+        self.assertEqual(displays.xfce_scaling(2.5), (2, 120))
+        self.assertEqual(displays.xfce_scaling(3), (3, 96))
+
+    def test_a_scale_below_1_keeps_the_window_factor_at_1(self):
+        self.assertEqual(displays.xfce_scaling(0.75), (1, 72))
 
     def test_skips_without_xfconf(self):
         fake_processes(self, "xfsettingsd")
         with mock.patch("shutil.which", return_value=None), mock.patch.object(displays, "run") as run:
-            displays.set_xfce_dpi(1.5)
+            displays.set_xfce_scale(1.5)
 
         run.assert_not_called()
 
@@ -587,7 +607,7 @@ class SetXfceDpiTest(unittest.TestCase):
         """i3 or MATE may have xfconf installed, but no xfsettingsd applies the setting."""
         fake_processes(self, "bash", "i3", "xfsettingsd-not")
         with mock.patch("shutil.which", return_value="/usr/bin/xfconf-query"), mock.patch.object(displays, "run") as run:
-            displays.set_xfce_dpi(1.5)
+            displays.set_xfce_scale(1.5)
 
         run.assert_not_called()
 
@@ -1364,16 +1384,19 @@ class CommandBackendsTest(unittest.TestCase):
                 ["kscreen-doctor", "output.HDMI-A-1.mode.2", "output.HDMI-A-1.scale.1"], None, displays.APPLY_TIMEOUT_SECONDS
             )
 
-    def test_xrandr_sets_xfce_dpi_after_the_mode(self):
+    def test_xrandr_sets_xfce_scale_after_the_mode(self):
         fake_processes(self, "xfsettingsd")
         with mock.patch.object(displays, "run") as run, mock.patch("shutil.which", return_value="/usr/bin/xfconf-query"):
             displays.XrandrBackend().apply(change("HDMI-1", "2360x1640@60.01", 1.5))
 
         self.assertEqual(
-            run.call_args_list[0].args[0],
-            ["xrandr", "--output", "HDMI-1", "--mode", "2360x1640", "--rate", "60.01"],
+            [call.args[0] for call in run.call_args_list],
+            [
+                ["xrandr", "--output", "HDMI-1", "--mode", "2360x1640", "--rate", "60.01"],
+                xfconf_command("/Gdk/WindowScalingFactor", "1"),
+                xfconf_command("/Xft/DPI", "144"),
+            ],
         )
-        self.assertEqual(run.call_args_list[1].args[0][-1], "144")
 
     def test_wlr_passes_fractional_scale(self):
         with mock.patch.object(displays, "run") as run:

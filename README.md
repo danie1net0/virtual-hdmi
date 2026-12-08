@@ -80,7 +80,7 @@ the EDID, an HDMI dummy plug does the same job in hardware.
 Open **Virtual monitor** from the menu and tap a mode. If you do not press **Keep** within 15
 seconds, the previous mode comes back, so a mode without a picture undoes itself. **Scale** is
 saved for each resolution. Without a saved scale, tablet-like modes such as 2360×1640 get 150% and the others 100% (on X11, only XFCE scales,
-through its font DPI).
+through its window scaling for the whole part and its font DPI for the rest).
 
 For any other size, such as the screen of the computer you connect from, type it in **Other
 size** (`2880x1800` for a 15" MacBook). A size the output does not list gets a new EDID right

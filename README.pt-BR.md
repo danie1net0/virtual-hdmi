@@ -81,7 +81,7 @@ EDID, um dummy plug HDMI faz o mesmo papel no hardware.
 Abra o **Virtual monitor** pelo menu e toque num modo. Se você não apertar **Keep** em 15
 segundos, o modo anterior volta, então um modo sem imagem se desfaz sozinho. **Scale** fica
 salvo para cada resolução. Sem escala salva, os modos de tablet, como 2360×1640, ficam em 150% e os outros em 100% (no X11, só o XFCE
-muda a escala, pelo DPI das fontes).
+muda a escala, pela escala de janelas na parte inteira e pelo DPI das fontes no resto).
 
 Para qualquer outro tamanho, como a tela do computador de onde você conecta, digite-o em **Other
 size** (`2880x1800` para um MacBook de 15"). Um tamanho que a saída não lista ganha um EDID novo

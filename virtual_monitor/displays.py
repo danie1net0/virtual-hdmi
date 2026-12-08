@@ -21,7 +21,7 @@ Needs no GTK: GNOME uses only Gio, loaded when the backend is tested.
 Applying a mode also sets the desktop scale (ModeChange) and keeps the output's rotation; on Mutter every
 monitor also keeps its color mode (HDR), underscanning and RGB range. The default scale is
 1.5 on dense tablet-like modes (the iPad Air 11" 2360x1640) and 1 on the others. XFCE scales
-through Xft/DPI; other X11 desktops keep their own. Mutter lists the scales each mode supports
+through its window scaling factor and Xft/DPI; other X11 desktops keep their own. Mutter lists the scales each mode supports
 (Mode.scales), only whole ones without fractional scaling, and takes the closest of them. On X11
 (global-scale-required) every monitor takes the one scale, so a mode lists only the scales the
 current modes of the other monitors support too.
@@ -68,7 +68,8 @@ TABLET_SCALE = 1.5
 TABLET_MINIMUM_HEIGHT = 1500
 TABLET_MAXIMUM_ASPECT = 1.6
 XFT_DPI_AT_1X = 96
-# The XFCE daemon that applies Xft/DPI; xfconf can be installed (and its setting stored) without it
+# The XFCE daemon that applies the window factor and Xft/DPI; xfconf can be installed (and its settings
+# stored) without it
 XFCE_SETTINGS_DAEMON = "xfsettingsd"
 PROCESSES = Path("/proc")
 KWIN_PROCESSES = ("kwin_wayland", "kwin_x11")
@@ -803,14 +804,28 @@ def running(*names):
     return any(process(folder) in wanted for folder in PROCESSES.glob("[0-9]*"))
 
 
-def set_xfce_dpi(scale):
-    """XFCE scales fonts and widgets through Xft/DPI (96 is 1x). Elsewhere (i3 or MATE with xfconf
-    installed) nothing applies the setting, and xfconf-query may fail with no session bus."""
+def xfce_scaling(scale):
+    """The (Gdk/WindowScalingFactor, Xft/DPI) that make XFCE's GTK apps take scale. GTK draws the whole
+    window at the factor, a whole number, and the text at the DPI over 96 on top of it (xfsettingsd
+    passes Xft/DPI on as it is), so the factor takes the whole part of scale, at least 1, and the DPI
+    the rest: factor 2 and DPI 144 would draw the text at 3x."""
+    factor = max(1, math.floor(scale))
+    return factor, round(XFT_DPI_AT_1X * scale / factor)
+
+
+def set_xfce_setting(name, value):
+    run(["xfconf-query", "-c", "xsettings", "-p", name, "-n", "-t", "int", "-s", str(value)], timeout=APPLY_TIMEOUT_SECONDS)
+
+
+def set_xfce_scale(scale):
+    """Sets the window factor and the DPI of xfce_scaling(scale). Elsewhere (i3 or MATE with xfconf
+    installed) nothing applies the settings, and xfconf-query may fail with no session bus."""
     if not running(XFCE_SETTINGS_DAEMON) or shutil.which("xfconf-query") is None:
         return
 
-    dpi = str(round(XFT_DPI_AT_1X * scale))
-    run(["xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI", "-n", "-t", "int", "-s", dpi], timeout=APPLY_TIMEOUT_SECONDS)
+    factor, dpi = xfce_scaling(scale)
+    set_xfce_setting("/Gdk/WindowScalingFactor", factor)
+    set_xfce_setting("/Xft/DPI", dpi)
 
 
 def nearest_rate(modes, identity):
@@ -899,7 +914,7 @@ class XrandrBackend(Backend):
     def apply(self, change):
         size, rate = change.mode_id.split("@")
         run(["xrandr", "--output", change.connector, "--mode", size, "--rate", rate], timeout=APPLY_TIMEOUT_SECONDS)
-        set_xfce_dpi(change.scale)
+        set_xfce_scale(change.scale)
 
     def add_mode(self, connector, timing):
         """Gives connector a mode of timing (an edid.Timing), named WIDTHxHEIGHT as xrandr names the modes
