@@ -94,7 +94,8 @@ the real system.
 coverage on 3.13 and the mutation gate in two slices (`MUTATION_SHARD`, each with `MUTATION_JOBS` set
 to the processors the job may use), for every push and MR. A
 branch is checked from where it left `master`, a push to `master` only for what it adds, and a
-pipeline schedule mutates every file.
+weekly pipeline schedule (Sundays at 03:00, São Paulo time) mutates every file in `mutation:all`:
+four slices of up to 12 hours each.
 Every job runs on the Docker runner (tag `docker`; the test jobs as a non-root user, and
 `compositors` drops to one after installing packages), so none spends GitLab CI minutes; no job runs
 on macOS, so `tests/test_shell_portability.py` checks for the GNU-only options and bash 4 features
