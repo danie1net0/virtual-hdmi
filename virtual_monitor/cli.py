@@ -24,8 +24,7 @@ NO_FREE_OUTPUT = (
 )
 NO_EXTERNAL_OUTPUT = (
     "No external video output (HDMI, DisplayPort, DVI) for the virtual monitor: this machine has only "
-    "built-in or virtual ones. A virtual machine needs no virtual monitor, since its display works with "
-    "no monitor plugged in: virtual-monitor --list shows its modes."
+    "built-in ones."
 )
 UNSUPPORTED_SCALE = "The desktop has no scale {wanted:g} for {width}x{height}, so it took {applied:g}, the closest one it has."
 
@@ -243,7 +242,7 @@ def set_size(text, timing, backend, connector, before, standard_output, error_ou
         return None
 
     try:
-        command = edid_setup.size_command(text, timing, elevation)
+        command = edid_setup.size_command(timing, elevation)
     except OSError as error:
         print(edid_setup.WRITE_FAILED.format(error=error), file=error_output)
         return None
@@ -347,9 +346,13 @@ def elevate():
 
 
 def no_output_text():
-    """Why --install-edid found no output: every external one has something plugged in, or there is none."""
+    """Why --install-edid found no output: every external one has something plugged in, or there is
+    none, as in a virtual machine, which needs no virtual monitor."""
     if edid_setup.external_outputs():
         return NO_FREE_OUTPUT
+
+    if edid_setup.virtual_machine():
+        return edid_setup.VIRTUAL_MACHINE
 
     return NO_EXTERNAL_OUTPUT
 

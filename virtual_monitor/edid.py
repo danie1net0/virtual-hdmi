@@ -68,6 +68,17 @@ DEFAULT_MODES = ("3440x1440@312", "2560x1080@216", "3008x1260@241.5", "2360x1640
 DEFAULT_VICS = (16, 4)  # 1080p60 and 720p60
 DEFAULT_NAME = "Virtual UW"
 
+# The EDID's layout: a base block and one extension of BLOCK_BYTES each. The base block's descriptors,
+# of DESCRIPTOR_BYTES each, start at DESCRIPTORS_OFFSET: the first BASE_TIMINGS are modes, the next one
+# the name. The extension says where its own descriptors start in its byte EXTENSION_DESCRIPTORS_BYTE
+BLOCK_BYTES = 128
+DESCRIPTOR_BYTES = 18
+DESCRIPTORS_OFFSET = 54
+BASE_TIMINGS = 3
+EXTENSION_DESCRIPTORS_BYTE = 2
+# The modes an EDID with DEFAULT_VICS holds: BASE_TIMINGS in the base block, 6 in the extension
+MAXIMUM_MODES = 9
+
 # Where scripts/install-edid.sh copies the EDID
 INSTALLED = Path("/lib/firmware/edid/virtual-monitor.bin")
 
@@ -242,7 +253,8 @@ def base_block(descriptors: list[bytes]) -> bytearray:
     block[38:54] = b"\x01" * 16  # no standard timings
 
     for position, descriptor in enumerate(descriptors):
-        block[54 + 18 * position : 72 + 18 * position] = descriptor
+        start = DESCRIPTORS_OFFSET + DESCRIPTOR_BYTES * position
+        block[start : start + DESCRIPTOR_BYTES] = descriptor
 
     block[126] = 1  # one extension
     checksum(block)
@@ -291,15 +303,39 @@ def build_edid(timings: list[Timing], vics: list[int], name: str = DEFAULT_NAME)
         raise EdidError("Provide at least one mode")
 
     dtds = [detailed_timing(timing) for timing in timings]
-    base = dtds[:3] + [name_descriptor(name)]
+    base = dtds[:BASE_TIMINGS] + [name_descriptor(name)]
     highest_clock_khz = max(timing.clock_khz for timing in timings)
-    return bytes(base_block(base) + cta_block(list(vics), dtds[3:], highest_clock_khz))
+    return bytes(base_block(base) + cta_block(list(vics), dtds[BASE_TIMINGS:], highest_clock_khz))
 
 
 def generate(texts: list[str], vics=DEFAULT_VICS, name: str = DEFAULT_NAME) -> tuple[list[Timing], bytes]:
     """Mode strings to (timings, EDID). Raises EdidError if something does not fit."""
     timings = [parse_mode(text) for text in texts]
     return timings, build_edid(timings, vics, name)
+
+
+def descriptor_timings(descriptor: bytes) -> list[Timing]:
+    """The mode of a detailed timing descriptor, as detailed_timing wrote it; none for a descriptor of
+    another kind or an empty one, whose clock is 0."""
+    clock = descriptor[0] | descriptor[1] << 8
+    if clock == 0:
+        return []
+
+    width = descriptor[2] | (descriptor[4] >> 4) << 8
+    horizontal_blanking = descriptor[3] | (descriptor[4] & 0xF) << 8
+    height = descriptor[5] | (descriptor[7] >> 4) << 8
+    vertical_blanking = descriptor[6] | (descriptor[7] & 0xF) << 8
+    return [Timing(width, height, clock * CLOCK_STEP_KHZ, width + horizontal_blanking, height + vertical_blanking)]
+
+
+def read_timings(data: bytes) -> list[Timing]:
+    """The modes of an EDID made here (build_edid), in its order: the base block's, then the
+    extension's. Every descriptor of the extension ends before its checksum, the block's last byte."""
+    base = [DESCRIPTORS_OFFSET + DESCRIPTOR_BYTES * position for position in range(BASE_TIMINGS)]
+    extension_start = BLOCK_BYTES + data[BLOCK_BYTES + EXTENSION_DESCRIPTORS_BYTE]
+    extension = range(extension_start, 2 * BLOCK_BYTES - DESCRIPTOR_BYTES, DESCRIPTOR_BYTES)
+    descriptors = [data[offset : offset + DESCRIPTOR_BYTES] for offset in [*base, *extension]]
+    return [timing for descriptor in descriptors for timing in descriptor_timings(descriptor)]
 
 
 def is_virtual_monitor(data: bytes) -> bool:

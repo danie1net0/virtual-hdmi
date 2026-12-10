@@ -34,10 +34,7 @@ EDID_HELP = (
     "clock closest to 60 Hz, which every GPU generates. Takes effect after a reboot."
 )
 NO_FREE_OUTPUT = "No free video output: every external output has something plugged in"
-NO_EXTERNAL_OUTPUT = (
-    "No external video output (HDMI, DisplayPort, DVI) for the virtual monitor. A virtual machine needs "
-    "none: its display works with no monitor plugged in"
-)
+NO_EXTERNAL_OUTPUT = "No external video output (HDMI, DisplayPort, DVI) for the virtual monitor"
 REVERT_SECONDS = 15
 # The desktop needs a moment to report a mode it has just set
 REFRESH_DELAY_MILLISECONDS = 600
@@ -175,9 +172,13 @@ def combo_row(title, choices):
 
 
 def no_output_text():
-    """Why there is no output for the EDID: every external one has something plugged in, or there is none."""
+    """Why there is no output for the EDID: every external one has something plugged in, or there is
+    none, as in a virtual machine, which needs no virtual monitor."""
     if edid_setup.external_outputs():
         return NO_FREE_OUTPUT
+
+    if edid_setup.virtual_machine():
+        return edid_setup.VIRTUAL_MACHINE
 
     return NO_EXTERNAL_OUTPUT
 
@@ -687,7 +688,7 @@ class Window(Adw.ApplicationWindow):
             return
 
         try:
-            command = edid_setup.size_command(text, timing, ["pkexec"])
+            command = edid_setup.size_command(timing, ["pkexec"])
         except OSError as error:
             self.report(edid_setup.WRITE_FAILED.format(error=error))
             return

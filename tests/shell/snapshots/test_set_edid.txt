@@ -86,7 +86,19 @@ Done: HDMI-A-1 has the new modes now and at every boot. To go back to the instal
 == set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
 ==> Setting the EDID of HDMI-A-1
 -- errors
-PROJECT/scripts/set-edid.sh: line 142: CASE/root/sys/class/drm/card1-HDMI-A-1/status: Permission denied
+PROJECT/scripts/set-edid.sh: line 155: CASE/root/sys/class/drm/card1-HDMI-A-1/status: Permission denied
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
+==> Setting the EDID of HDMI-A-1
+-- errors
+HDMI-A-1 does not show the new EDID: its driver keeps its own EDID, as a virtual machine's video does, so no EDID gives it new sizes.
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
+==> Setting the EDID of HDMI-A-1
+-- errors
+HDMI-A-1 does not show the new EDID: its driver keeps its own EDID, as a virtual machine's video does, so no EDID gives it new sizes.
+== set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 1)
+==> Setting the EDID of HDMI-A-1
+-- errors
+HDMI-A-1 does not show the new EDID: its driver keeps its own EDID, as a virtual machine's video does, so no EDID gives it new sizes.
 == set-edid.sh PROJECT/edid/virtual-monitor.bin HDMI-A-1 (status 0)
 ==> Setting the EDID of HDMI-A-1
 Done: HDMI-A-1 has the new modes now and at every boot. To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
@@ -128,6 +140,11 @@ HDMI-A-1 has the kept EDID.
 == set-edid.sh --boot (status 0)
 HDMI-A-1 has the kept EDID.
 -- errors
+== set-edid.sh --boot (status 1)
+-- errors
+HDMI-A-1 does not show the new EDID: its driver keeps its own EDID, as a virtual machine's video does, so no EDID gives it new sizes.
+To go back to the installed EDID: sudo bash /usr/local/lib/virtual-monitor/set-edid.sh --reset
+virtual-monitor-edid.service is off, so the next boots do not wait for the output.
 == set-edid.sh --boot (status 1)
 -- errors
 Invalid OUTPUT: HDMI-A-1;reboot (like HDMI-A-1 or DP-1)

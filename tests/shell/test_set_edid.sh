@@ -21,8 +21,13 @@ machine() {
     : > "$DECOY"
     # systemd runs the machine
     mkdir -p "$ROOT/run/systemd/system"
-    # sleep records the status the desktop sees while it waits
-    stub sleep "echo \"status: \$(cat '$STATUS_FILE')\" >> '$CALLS'"
+    # sleep records the status the desktop sees while it waits; meanwhile the driver reads the
+    # override, so the output shows it once it comes back
+    # od, which the sandbox's basic tools leave out, reads the EDIDs the script compares
+    ln -s "$(command -v od)" "$STUBS/od"
+    EDID_FILE="$ROOT/sys/class/drm/card1-HDMI-A-1/edid"
+    READS_OVERRIDE="[[ ! -f '$OVERRIDE' || ! -d '$(dirname "$EDID_FILE")' ]] || cp '$OVERRIDE' '$EDID_FILE'"
+    stub sleep "echo \"status: \$(cat '$STATUS_FILE')\" >> '$CALLS'; $READS_OVERRIDE"
     # As the real one, systemctl disable fails when the unit file is gone, and daemon-reload when
     # systemd does not run the machine
     stub systemctl "[[ \"\$1\" != disable || -e '$ROOT/etc/systemd/system/$SERVICE_NAME' ]] || exit 1; [[ \"\$1\" != daemon-reload || -d '$ROOT/run/systemd/system' ]] || { echo 'System has not been booted with systemd as init system (PID 1).' >&2; exit 1; }"
@@ -44,6 +49,12 @@ kept() {
 lockdown() {
     mkdir -p "$ROOT/sys/kernel/security"
     echo "$1" > "$ROOT/sys/kernel/security/lockdown"
+}
+
+# A driver that keeps its own EDID, as a virtual machine's video does: the output shows another one
+ignoring_driver() {
+    stub sleep "echo \"status: \$(cat '$STATUS_FILE')\" >> '$CALLS'"
+    head -c 256 /dev/zero > "$EDID_FILE"
 }
 
 # A service and a script copy, as an earlier run left them
@@ -229,6 +240,27 @@ status_is 1 "stops when the output cannot be turned off"
 not_contains "$OUTPUT" "Done" "does not say Done when the output cannot be turned off"
 check "keeps nothing when the output cannot be turned off" test ! -e "$ROOT/var/lib/virtual-monitor"
 
+# The kernel takes the override, but the driver keeps its own EDID: nothing is kept, so no boot sets
+# an EDID that changes nothing
+for edid_file in zeros missing; do
+    machine
+    ignoring_driver
+    [[ "$edid_file" == zeros ]] || rm "$EDID_FILE"
+    run_script "$SCRIPT" "$EDID" HDMI-A-1
+    status_is 1 "stops when the output does not show the new EDID, its EDID file: $edid_file"
+    check "says the driver keeps its own EDID, its EDID file: $edid_file" test "$(cat "$ERRORS")" = "HDMI-A-1 does not show the new EDID: its driver keeps its own EDID, as a virtual machine's video does, so no EDID gives it new sizes."
+    check "checks only once the output is back, its EDID file: $edid_file" test "$(cat "$STATUS_FILE")" = on
+    check "keeps nothing when the driver keeps its own EDID, its EDID file: $edid_file" test ! -e "$ROOT/var/lib/virtual-monitor"
+    not_called systemctl
+    not_contains "$OUTPUT" "Done" "does not say Done when the driver keeps its own EDID, its EDID file: $edid_file"
+done
+
+# The output shows an EDID that differs in its last byte only: still not the new one
+machine
+stub sleep "echo \"status: \$(cat '$STATUS_FILE')\" >> '$CALLS'; { head -c 255 '$OVERRIDE'; printf x; } > '$EDID_FILE'"
+run_script "$SCRIPT" "$EDID" HDMI-A-1
+status_is 1 "stops when the output shows an EDID that differs in its last byte"
+
 machine
 kept DP-9
 printf 'old' > "$ROOT/var/lib/virtual-monitor/edid.bin"
@@ -319,6 +351,18 @@ status_is 0 "sets the kept EDID at boot with the service"
 check "nothing goes to the errors when the service sets the kept EDID" test ! -s "$ERRORS"
 not_called systemctl
 
+# At boot, a driver that keeps its own EDID (the machine moved to a virtual machine) would fail every
+# boot: the service goes off
+machine
+kept HDMI-A-1
+installed_service
+ignoring_driver
+run_script "$SCRIPT" --boot
+status_is 1 "fails at boot when the output does not show the kept EDID"
+contains "$ERRORS" "HDMI-A-1 does not show the new EDID: its driver keeps its own EDID" "says at boot that the driver keeps its own EDID"
+called "systemctl disable --quiet $SERVICE_NAME"
+not_contains "$OUTPUT" "has the kept EDID" "does not say it set the kept EDID"
+
 machine
 kept "HDMI-A-1;reboot"
 installed_service
@@ -389,7 +433,7 @@ check "keeps the kept EDID for --reset with systemd not running" cmp "$EDID" "$R
 machine
 kept HDMI-A-1
 mv "$ROOT/sys/class/drm/card1-HDMI-A-1" "$CASE/later"
-stub sleep "count=\$(grep -c '^sleep 1' '$CALLS'); [[ \$count -lt 2 ]] || mv '$CASE/later' '$ROOT/sys/class/drm/card1-HDMI-A-1' 2> /dev/null; true"
+stub sleep "count=\$(grep -c '^sleep 1' '$CALLS'); [[ \$count -lt 2 ]] || mv '$CASE/later' '$ROOT/sys/class/drm/card1-HDMI-A-1' 2> /dev/null; $READS_OVERRIDE; true"
 run_script "$SCRIPT" --boot
 status_is 0 "waits for the driver at boot"
 check "stops waiting once the output is there" test "$(grep -c '^sleep 1$' "$CALLS")" = 2
@@ -399,7 +443,7 @@ check "writes the kept EDID once the output is there" cmp "$EDID" "$OVERRIDE"
 machine
 kept HDMI-A-1
 mv "$ROOT/sys/class/drm/card1-HDMI-A-1" "$CASE/later"
-stub sleep "count=\$(grep -c '^sleep 1' '$CALLS'); [[ \$count -lt 30 ]] || mv '$CASE/later' '$ROOT/sys/class/drm/card1-HDMI-A-1' 2> /dev/null; true"
+stub sleep "count=\$(grep -c '^sleep 1' '$CALLS'); [[ \$count -lt 30 ]] || mv '$CASE/later' '$ROOT/sys/class/drm/card1-HDMI-A-1' 2> /dev/null; $READS_OVERRIDE; true"
 run_script "$SCRIPT" --boot
 status_is 0 "finds the output that shows up in the last second of the wait"
 check "waits the whole 30 s for it" test "$(grep -c '^sleep 1$' "$CALLS")" = 30

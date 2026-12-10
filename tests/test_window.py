@@ -111,6 +111,7 @@ class WindowTestCase(unittest.TestCase):
         )
         self.command_line = "HDMI-A-1"
         self.output = "HDMI-A-1"
+        self.virtual_machine = False
         self.installed = self.temporary / "installed.bin"
         patches = [
             mock.patch.object(edid, "INSTALLED", self.installed),
@@ -118,6 +119,9 @@ class WindowTestCase(unittest.TestCase):
             mock.patch.object(displays, "detect", side_effect=lambda: self.backend),
             mock.patch.object(displays, "command_line_connector", side_effect=lambda: self.command_line),
             mock.patch.object(edid_setup, "target_output", side_effect=lambda: self.output),
+            # Not the outputs of the machine that runs the tests
+            mock.patch.object(edid_setup, "current_timings", return_value=[]),
+            mock.patch.object(edid_setup, "virtual_machine", side_effect=lambda *_arguments: self.virtual_machine),
             mock.patch("tempfile.mkdtemp", side_effect=self.make_temporary_folder),
         ]
         for patcher in patches:
@@ -1209,6 +1213,15 @@ class SizeTest(WindowTestCase):
         self.assertEqual(fake_gi.Subprocess.created, [])
         self.assertTrue(window.size_entry.sensitive)
 
+    def test_new_size_in_a_virtual_machine_says_how_to_change_its_size(self):
+        self.command_line = None
+        self.virtual_machine = True
+        window = self.window()
+        self.type_size(window, "2880x1800")
+
+        self.assertEqual(reports()[-1], edid_setup.VIRTUAL_MACHINE)
+        self.assertEqual(fake_gi.Subprocess.created, [])
+
     def adding_backend(self, lists_added=True, error=None):
         """The backend as xrandr: it adds modes, listing one of the timing's size unless lists_added is
         False, or failing with error."""
@@ -1649,13 +1662,23 @@ class InstallTest(WindowTestCase):
         self.assertEqual(reports()[-1], window_module.NO_FREE_OUTPUT)
         self.assertEqual(fake_gi.Subprocess.created, [])
 
-    def test_without_external_output_says_a_virtual_machine_needs_none(self):
+    def test_without_external_output_says_so(self):
         self.output = None
         window = self.window()
         with mock.patch.object(edid_setup, "external_outputs", return_value=[]):
             self.click_install(window)
 
         self.assertEqual(reports()[-1], window_module.NO_EXTERNAL_OUTPUT)
+        self.assertEqual(fake_gi.Subprocess.created, [])
+
+    def test_in_a_virtual_machine_says_how_to_change_its_size(self):
+        self.output = None
+        self.virtual_machine = True
+        window = self.window()
+        with mock.patch.object(edid_setup, "external_outputs", return_value=[]):
+            self.click_install(window)
+
+        self.assertEqual(reports()[-1], edid_setup.VIRTUAL_MACHINE)
         self.assertEqual(fake_gi.Subprocess.created, [])
 
     def test_install_row_names_the_output(self):

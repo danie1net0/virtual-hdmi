@@ -4,12 +4,15 @@ the EDID of the modes (edid.py) and builds the scripts/install-edid.sh command t
 window.py run.
 
 Any other size, such as the screen of the computer that connects, comes without a reboot: the
-scripts/set-edid.sh command gives the virtual monitor an EDID with that size and the default modes,
-and the desktop lists the size once the output comes back.
+scripts/set-edid.sh command gives the virtual monitor an EDID with that size and the modes it has
+now, so a size asked for before stays and needs no password again, and the desktop lists the size
+once the output comes back.
 
 The output is the one the current boot already uses for the EDID, or else a free external output
 (nothing plugged in), HDMI first, then DisplayPort and DVI. Built-in panels (eDP, LVDS, DSI) and
-virtual connectors never get it. Outputs come from /sys/class/drm, as cardN-NAME folders.
+virtual connectors never get it. Outputs come from /sys/class/drm, as cardN-NAME folders. A
+virtual machine's video (an output of the Virtual kind) takes its sizes from the hypervisor and
+needs no virtual monitor; VIRTUAL_MACHINE says how to change them.
 """
 
 import atexit
@@ -28,6 +31,14 @@ SET_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "set-edid.sh"
 NOT_INSTALLED = (
     "The virtual monitor is not installed at this boot, so no output takes a new EDID. Install it "
     "first and reboot: virtual-monitor --install-edid"
+)
+# A virtual machine's video output has no EDID to replace: virtio-gpu, QXL and VMware's take their
+# sizes from the hypervisor
+VIRTUAL_MACHINE = (
+    "This is a virtual machine: its video output takes its sizes from the hypervisor, not from an EDID, "
+    "so it needs no virtual monitor. Resize the viewer's window (with the guest tools, such as "
+    "spice-vdagent or open-vm-tools, the screen follows it) or set the size in the virtual machine's "
+    "video settings. On X11, virtual-monitor --size WIDTHxHEIGHT adds any size through xrandr."
 )
 # When the output switched is not the virtual monitor's, which takes the new EDID
 NOT_VIRTUAL_OUTPUT = (
@@ -68,16 +79,50 @@ def read_status(folder):
         return (folder / "status").read_text().strip()
 
 
-def external_outputs(drm=DRM):
-    """(name, status) of every output that is not a built-in panel."""
+def output_folders(drm=DRM):
+    """(name, folder) of every output, by folder name."""
     try:
         folders = sorted(drm.iterdir())
     except OSError:
         return []
 
     named = [(connector_name(folder), folder) for folder in folders]
-    outputs = [(name, read_status(folder)) for name, folder in named if name]
-    return [(name, status) for name, status in outputs if status and kind(name) not in BUILT_IN]
+    return [(name, folder) for name, folder in named if name]
+
+
+def outputs(drm=DRM):
+    """(name, status) of every output."""
+    statuses = [(name, read_status(folder)) for name, folder in output_folders(drm)]
+    return [(name, status) for name, status in statuses if status]
+
+
+def external_outputs(drm=DRM):
+    """(name, status) of every output that is not a built-in panel."""
+    return [(name, status) for name, status in outputs(drm) if kind(name) not in BUILT_IN]
+
+
+def virtual_machine(drm=DRM):
+    """Whether the video is a virtual machine's: virtio-gpu, QXL and VMware's name their output Virtual-N."""
+    return any(kind(name) == "Virtual" for name, _status in outputs(drm))
+
+
+def read_edid(folder):
+    """The EDID the output in folder has now; empty when it has none or it cannot be read."""
+    with contextlib.suppress(OSError):
+        return (folder / "edid").read_bytes()
+
+    return b""
+
+
+def current_timings(connector, drm=DRM):
+    """The modes of the EDID made here that connector has now, as the kernel read it (edid.read_timings);
+    none when it has another EDID or none."""
+    edids = [read_edid(folder) for name, folder in output_folders(drm) if name == connector]
+    ours = [data for data in edids if len(data) == 2 * edid.BLOCK_BYTES and edid.is_virtual_monitor(data)]
+    if not ours:
+        return []
+
+    return edid.read_timings(ours[0])
 
 
 def preference(connector):
@@ -104,10 +149,15 @@ def target_output(drm=DRM):
 
 
 def write_edid(modes):
-    """Generates the EDID of the modes into a temporary file and returns its path; raises EdidError,
-    and OSError when the temporary folder is full or cannot be written (WRITE_FAILED says it).
-    remove_edids removes it."""
+    """Generates the EDID of the modes into a temporary file (save_edid) and returns its path; raises
+    EdidError."""
     _timings, data = edid.generate(modes)
+    return save_edid(data)
+
+
+def save_edid(data):
+    """Writes the EDID data into a temporary file and returns its path; raises OSError when the
+    temporary folder is full or cannot be written (WRITE_FAILED says it). remove_edids removes it."""
     folder = Path(tempfile.mkdtemp(prefix="edid-"))
     EDID_FOLDERS.append(folder)
     path = folder / "virtual-monitor.bin"
@@ -138,12 +188,15 @@ def same_size(first, second):
     return (first.width, first.height) == (second.width, second.height)
 
 
-def custom_modes(text, timing):
-    """The modes of an EDID with the size in text (whose timing is timing) first, so the desktop
-    prefers it, then the default modes; a default mode of the same size leaves, so the size keeps the
-    clock or rate in text."""
-    others = [mode for mode in edid.DEFAULT_MODES if not same_size(edid.parse_mode(mode), timing)]
-    return [text, *others]
+def custom_timings(timing, current):
+    """The modes of an EDID with the size of timing first, so the desktop prefers it, then the modes
+    of current (the ones the virtual monitor has now, or the default modes when it has none made
+    here), so a size asked for before needs no new EDID again. The mode of current of the same size
+    leaves, so the size keeps the clock or rate asked for, and so do the last ones beyond the
+    MAXIMUM_MODES an EDID holds: the default modes first, then the sizes asked for longest ago."""
+    kept = current or [edid.parse_mode(mode) for mode in edid.DEFAULT_MODES]
+    others = [mode for mode in kept if not same_size(mode, timing)]
+    return [timing, *others][: edid.MAXIMUM_MODES]
 
 
 def size_mode(modes, timing):
@@ -225,14 +278,23 @@ def set_command(edid_path, connector, elevate):
     return [*elevate, "bash", str(SET_SCRIPT), str(edid_path), connector]
 
 
+def not_installed_text(drm=DRM):
+    """Why no new EDID can come with no virtual monitor at this boot: a virtual machine needs none."""
+    if virtual_machine(drm):
+        return VIRTUAL_MACHINE
+
+    return NOT_INSTALLED
+
+
 def size_refusal(backend, connector, size):
     """Why a new EDID cannot give connector, which does not list size, that size: NOT_INSTALLED when
-    the virtual monitor is not installed at this boot, NOT_VIRTUAL_OUTPUT when connector is not its
+    the virtual monitor is not installed at this boot (VIRTUAL_MACHINE in a virtual machine,
+    not_installed_text), NOT_VIRTUAL_OUTPUT when connector is not its
     output; "" when it can. The EDID goes to the virtual monitor's output, and pick_connector takes
     another one when the desktop does not list it: wlr-randr, KScreen and cosmic-randr leave out an
     output that is off, and waiting on another would end with no new mode."""
     if displays.command_line_connector() is None:
-        return NOT_INSTALLED
+        return not_installed_text()
 
     if connector in displays.virtual_connectors(backend):
         return ""
@@ -240,7 +302,9 @@ def size_refusal(backend, connector, size):
     return NOT_VIRTUAL_OUTPUT.format(connector=connector, size=size)
 
 
-def size_command(text, timing, elevate):
+def size_command(timing, elevate):
     """The command that gives the virtual monitor, installed at this boot (size_refusal), an EDID with
-    the size in text (whose timing is timing), through elevate."""
-    return set_command(write_edid(custom_modes(text, timing)), displays.command_line_connector(), elevate)
+    the size of timing and the modes it has now (custom_timings), through elevate."""
+    connector = displays.command_line_connector()
+    timings = custom_timings(timing, current_timings(connector))
+    return set_command(save_edid(edid.build_edid(timings, edid.DEFAULT_VICS)), connector, elevate)

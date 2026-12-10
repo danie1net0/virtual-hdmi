@@ -100,6 +100,72 @@ class OutputsTest(DrmTestCase):
     def test_default_folder(self):
         self.assertEqual(edid_setup.DRM, Path("/sys/class/drm"))
 
+    def test_outputs_include_built_in_and_virtual_ones(self):
+        self.output("card1-HDMI-A-1", "connected")
+        self.output("card0-Virtual-1", "connected")
+        (self.drm / "card1-DP-1").mkdir()
+
+        self.assertEqual(edid_setup.outputs(self.drm), [("Virtual-1", "connected"), ("HDMI-A-1", "connected")])
+        self.assertEqual(edid_setup.outputs(self.drm / "missing"), [])
+
+    def test_a_virtual_output_is_a_virtual_machine(self):
+        self.output("card0-Virtual-1", "connected")
+        self.assertTrue(edid_setup.virtual_machine(self.drm))
+
+    def test_other_outputs_are_no_virtual_machine(self):
+        self.output("card1-HDMI-A-1", "disconnected")
+        self.output("card1-eDP-1", "connected")
+        (self.drm / "card0-Virtual-1").mkdir()  # no status: no output
+
+        self.assertFalse(edid_setup.virtual_machine(self.drm))
+        self.assertFalse(edid_setup.virtual_machine(self.drm / "missing"))
+
+    def test_no_new_size_without_the_virtual_monitor_installed(self):
+        self.output("card1-HDMI-A-1", "disconnected")
+        self.assertEqual(edid_setup.not_installed_text(self.drm), edid_setup.NOT_INSTALLED)
+
+    def test_a_virtual_machine_needs_no_new_size(self):
+        self.output("card0-Virtual-1", "connected")
+        self.assertEqual(edid_setup.not_installed_text(self.drm), edid_setup.VIRTUAL_MACHINE)
+
+
+class CurrentTimingsTest(DrmTestCase):
+    def edid(self, name, data):
+        self.output(name, "connected")
+        (self.drm / name / "edid").write_bytes(data)
+
+    def test_reads_the_modes_the_virtual_monitor_has_now(self):
+        timings, data = edid.generate(["2880x1800", *edid.DEFAULT_MODES])
+        self.edid("card1-HDMI-A-1", data)
+        self.edid("card1-HDMI-A-2", edid.generate(["1920x1080"])[1])
+
+        self.assertEqual(edid_setup.current_timings("HDMI-A-1", self.drm), timings)
+
+    def test_takes_the_output_whose_edid_is_ours(self):
+        timings, data = edid.generate(["2880x1800"])
+        self.edid("card0-HDMI-A-1", bytes(256))
+        self.edid("card1-HDMI-A-1", data)
+
+        self.assertEqual(edid_setup.current_timings("HDMI-A-1", self.drm), timings)
+
+    def test_no_modes_from_another_edid(self):
+        ours = edid.generate(["2880x1800"])[1]
+        others = (ours[:8] + b"\x59\x05" + ours[10:], ours[:128], ours + bytes(128), b"")
+        for data in others:
+            with self.subTest(size=len(data)):
+                self.edid("card1-HDMI-A-1", data)
+                self.assertEqual(edid_setup.current_timings("HDMI-A-1", self.drm), [])
+                (self.drm / "card1-HDMI-A-1" / "edid").unlink()
+                (self.drm / "card1-HDMI-A-1" / "status").unlink()
+                (self.drm / "card1-HDMI-A-1").rmdir()
+
+    def test_no_modes_without_an_edid_file_or_output(self):
+        self.output("card1-HDMI-A-1", "connected")
+
+        self.assertEqual(edid_setup.read_edid(self.drm / "card1-HDMI-A-1"), b"")
+        self.assertEqual(edid_setup.current_timings("HDMI-A-1", self.drm), [])
+        self.assertEqual(edid_setup.current_timings("HDMI-A-1", self.drm / "missing"), [])
+
 
 class InstallTest(unittest.TestCase):
     def test_write_edid_generates_the_modes(self):
@@ -203,25 +269,49 @@ class OutputsBackend(displays.Backend):
         raise AssertionError("not used")
 
 
+def timings(*modes):
+    return [edid.parse_mode(mode) for mode in modes]
+
+
 class CustomSizeTest(unittest.TestCase):
-    def custom_modes(self, text):
-        return edid_setup.custom_modes(text, edid.parse_mode(text))
+    def test_custom_timings_put_the_size_first_then_the_defaults(self):
+        self.assertEqual(edid_setup.custom_timings(edid.parse_mode("2880x1800"), []), timings("2880x1800", *edid.DEFAULT_MODES))
 
-    def test_custom_modes_put_the_size_first_then_the_defaults(self):
-        self.assertEqual(self.custom_modes("2880x1800"), ["2880x1800", *edid.DEFAULT_MODES])
-
-    def test_custom_modes_drop_the_default_of_the_same_size(self):
+    def test_custom_timings_drop_the_default_of_the_same_size(self):
         self.assertEqual(
-            self.custom_modes("3440x1440@330"),
-            ["3440x1440@330", "2560x1080@216", "3008x1260@241.5", "2360x1640@297"],
+            edid_setup.custom_timings(edid.parse_mode("3440x1440@330"), []),
+            timings("3440x1440@330", "2560x1080@216", "3008x1260@241.5", "2360x1640@297"),
         )
 
-    def test_custom_modes_keep_a_default_of_the_same_width_only(self):
-        self.assertIn("3440x1440@312", self.custom_modes("3440x1441"))
-        self.assertIn("3440x1440@312", self.custom_modes("3441x1440"))
+    def test_custom_timings_keep_a_mode_of_the_same_width_only(self):
+        for text in ("3440x1441", "3441x1440"):
+            with self.subTest(text=text):
+                self.assertIn(edid.parse_mode("3440x1440@312"), edid_setup.custom_timings(edid.parse_mode(text), []))
 
-    def test_custom_modes_fit_in_the_edid(self):
-        self.assertEqual(len(edid.generate(self.custom_modes("2880x1800"))[1]), 256)
+    def test_custom_timings_keep_the_modes_the_virtual_monitor_has_now(self):
+        """A size asked for before stays, so going back to it needs no new EDID."""
+        current = timings("2880x1800", *edid.DEFAULT_MODES)
+
+        self.assertEqual(
+            edid_setup.custom_timings(edid.parse_mode("1920x1200"), current),
+            timings("1920x1200", "2880x1800", *edid.DEFAULT_MODES),
+        )
+
+    def test_custom_timings_replace_the_current_mode_of_the_same_size(self):
+        current = timings("2880x1800", "1920x1200", *edid.DEFAULT_MODES)
+
+        self.assertEqual(
+            edid_setup.custom_timings(edid.parse_mode("1920x1200:50"), current),
+            timings("1920x1200:50", "2880x1800", *edid.DEFAULT_MODES),
+        )
+
+    def test_custom_timings_drop_the_last_modes_beyond_what_an_edid_holds(self):
+        current = timings(*[f"{1000 + position}x700" for position in range(edid.MAXIMUM_MODES)])
+
+        modes = edid_setup.custom_timings(edid.parse_mode("2880x1800"), current)
+
+        self.assertEqual(modes, [edid.parse_mode("2880x1800"), *current[: edid.MAXIMUM_MODES - 1]])
+        self.assertEqual(len(edid.build_edid(modes, edid.DEFAULT_VICS)), 256)
 
     def test_size_mode_takes_the_rate_closest_to_the_timing(self):
         timing = edid.parse_mode("2880x1800")  # 56.3 Hz
@@ -364,19 +454,25 @@ class CustomSizeTest(unittest.TestCase):
 
     def test_size_command_writes_the_edid_for_the_virtual_monitor(self):
         timing = edid.parse_mode("2880x1800")
-        with mock.patch.object(displays, "command_line_connector", return_value="HDMI-A-1"):
-            command = edid_setup.size_command("2880x1800", timing, ["sudo"])
+        current = timings("1920x1200", *edid.DEFAULT_MODES)
+        with mock.patch.object(displays, "command_line_connector", return_value="HDMI-A-1"), mock.patch.object(
+            edid_setup, "current_timings", return_value=current
+        ) as current_timings:
+            command = edid_setup.size_command(timing, ["sudo"])
 
         written = Path(command[-2])
         self.addCleanup(edid_setup.remove_edids)
         self.assertEqual(command, ["sudo", "bash", str(edid_setup.SET_SCRIPT), str(written), "HDMI-A-1"])
-        self.assertEqual(written.read_bytes(), edid.generate(["2880x1800", *edid.DEFAULT_MODES])[1])
+        self.assertEqual(written.read_bytes(), edid.generate(["2880x1800", "1920x1200", *edid.DEFAULT_MODES])[1])
+        current_timings.assert_called_once_with("HDMI-A-1")
 
     def test_a_new_size_needs_the_virtual_monitor(self):
         with mock.patch.object(displays, "command_line_connector", return_value=None), mock.patch.object(
             displays, "virtual_connectors", side_effect=AssertionError("not asked")
-        ):
-            self.assertEqual(edid_setup.size_refusal(OutputsBackend({"HDMI-1": []}), "HDMI-1", "2880x1800"), edid_setup.NOT_INSTALLED)
+        ), mock.patch.object(edid_setup, "not_installed_text", return_value="not installed") as not_installed_text:
+            self.assertEqual(edid_setup.size_refusal(OutputsBackend({"HDMI-1": []}), "HDMI-1", "2880x1800"), "not installed")
+
+        not_installed_text.assert_called_once_with()
 
     def test_a_new_size_goes_to_the_virtual_monitors_output(self):
         with mock.patch.object(displays, "command_line_connector", return_value="HDMI-A-1"):

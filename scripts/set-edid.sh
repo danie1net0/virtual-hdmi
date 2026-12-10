@@ -4,11 +4,13 @@
 # Gives the virtual monitor a new EDID right away, with no reboot, so the desktop offers a
 # resolution the installed EDID lacks: the screen of whatever client connects. Usually run by the
 # app (virtual-monitor --size, or the Other size row), which generates the EDID with the size asked
-# for and the default modes.
+# for and the modes the virtual monitor has now.
 #
 # Writes the EDID to the kernel's override for the output (debugfs:
 # /sys/kernel/debug/dri/N/OUTPUT/edid_override), then disconnects and reconnects the output
-# (/sys/class/drm/cardN-OUTPUT/status), so the desktop reads its modes again. The override lasts
+# (/sys/class/drm/cardN-OUTPUT/status), so the desktop reads its modes again, and checks that the
+# output shows the new EDID (/sys/class/drm/cardN-OUTPUT/edid): a driver that keeps its own, as a
+# virtual machine's video does, takes the override and ignores it, and then nothing is kept. The override lasts
 # until the next boot, so the script keeps a copy in /var/lib/virtual-monitor and, with systemd,
 # the virtual-monitor-edid service sets it again at every boot, before the login screen (in
 # multi-user.target, so it also runs where no display manager starts the desktop).
@@ -55,6 +57,7 @@ NO_OUTPUT="the outputs are the names after cardN- in /sys/class/drm"
 INSTEAD="Install the modes instead and reboot: virtual-monitor --install-edid --modes '...'"
 NO_OVERRIDE="its driver has no EDID override (NVIDIA's own modules, for one), or debugfs is off. $INSTEAD"
 KEPT_GONE="with the kept EDID gone, the installed one comes back at the next boot."
+IGNORED="its driver keeps its own EDID, as a virtual machine's video does, so no EDID gives it new sizes."
 REFUSED="kernel lockdown (Secure Boot turns it on in some distributions) refuses every write to debugfs. $INSTEAD"
 
 fail() {
@@ -134,6 +137,16 @@ write_override() {
 refuse_edid() {
     locked_down || fail "The kernel refused the EDID for $OUTPUT (is it a valid EDID?)"
     fail "The kernel refused the EDID for $OUTPUT: $REFUSED"
+}
+
+# The bytes of the file $1 as text, which bash can compare: a variable cannot hold an EDID's zero bytes
+bytes_of() {
+    od -An -v -tx1 "$1" 2> /dev/null
+}
+
+# The output, back from reconnect, shows the EDID file $1, as the kernel read it from the override
+check_taken() {
+    [[ "$(bytes_of "$OUTPUT_FOLDER/edid")" == "$(bytes_of "$1")" ]] || fail "$OUTPUT does not show the new EDID: $IGNORED"
 }
 
 # The desktop reads the modes again only when the output comes back: a hotplug event alone does not
@@ -238,6 +251,7 @@ set_now() {
     echo "==> Setting the EDID of $OUTPUT"
     write_override "$EDID_SOURCE"
     reconnect
+    check_taken "$EDID_SOURCE"
     keep
 }
 
@@ -254,6 +268,7 @@ set_at_boot() (
 
     write_override "$EDID_SOURCE"
     reconnect
+    check_taken "$EDID_SOURCE"
     echo "$OUTPUT has the kept EDID."
 )
 

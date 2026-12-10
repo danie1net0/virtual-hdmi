@@ -401,6 +401,57 @@ class BuildEdidTest(unittest.TestCase):
             edid.generate(["invalid"])
 
 
+class ReadTimingsTest(unittest.TestCase):
+    def test_reads_back_the_modes_of_an_edid_made_here_in_order(self):
+        timings, data = edid.generate(["2880x1800", *edid.DEFAULT_MODES])
+
+        self.assertEqual(edid.read_timings(data), timings)
+        self.assertEqual(len(timings), 5)
+
+    def test_reads_a_single_mode_without_the_name(self):
+        timings, data = edid.generate(["1920x1080@148.5"], [])
+
+        self.assertEqual(edid.read_timings(data), timings)
+
+    def test_reads_the_most_modes_an_edid_holds_up_to_the_checksum(self):
+        """With six VICs the last descriptor of the extension ends right before its checksum."""
+        modes = [f"{1000 + position}x700@{100 + position}" for position in range(edid.MAXIMUM_MODES)]
+        timings, data = edid.generate(modes, [16, 4, 1, 2, 3, 5])
+
+        self.assertEqual(128 + data[130] + 18 * 6, 255)
+        self.assertEqual(edid.read_timings(data), timings)
+
+    def test_reads_every_bit_of_each_field(self):
+        timing = edid.Timing(0xA7E, 0x6B4, 0xF2D0 * 10, 0xA7E + 0x5C3, 0x6B4 + 0x3D2)
+        data = edid.build_edid([timing, timing, timing, timing], [16])
+
+        self.assertEqual(edid.read_timings(data), [timing] * 4)
+
+    def test_a_descriptor_of_another_kind_has_no_mode(self):
+        self.assertEqual(edid.descriptor_timings(edid.name_descriptor("Virtual UW")), [])
+        self.assertEqual(edid.descriptor_timings(bytes(18)), [])
+
+    def test_a_clock_in_either_byte_makes_a_mode(self):
+        timing = edid.build_timing(1920, 1080, 148.5)
+        dtd = bytearray(edid.detailed_timing(timing))
+        for low, high in ((1, 0), (0, 1)):
+            dtd[0], dtd[1] = low, high
+            with self.subTest(low=low, high=high):
+                self.assertEqual(edid.descriptor_timings(bytes(dtd))[0].clock_khz, (low | high << 8) * 10)
+
+    def test_the_layout(self):
+        self.assertEqual(
+            (edid.BLOCK_BYTES, edid.DESCRIPTOR_BYTES, edid.DESCRIPTORS_OFFSET, edid.BASE_TIMINGS, edid.EXTENSION_DESCRIPTORS_BYTE),
+            (128, 18, 54, 3, 2),
+        )
+
+    def test_an_edid_with_default_vics_holds_maximum_modes(self):
+        timings = [edid.build_timing(1000 + position, 700, 100) for position in range(edid.MAXIMUM_MODES + 1)]
+        edid.build_edid(timings[:-1], edid.DEFAULT_VICS)
+        with self.assertRaisesRegex(edid.EdidError, "^Too many modes to fit in the EDID$"):
+            edid.build_edid(timings, edid.DEFAULT_VICS)
+
+
 def manufacturer_letters(code):
     """The three letters of an EDID manufacturer code: 5 bits each, A being 1."""
     number = int.from_bytes(code, "big")

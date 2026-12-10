@@ -28,16 +28,20 @@ modules) are notes, not defaults.
 - `scripts/`: root-only system scripts. All accept `ROOT=` for tests. `install-edid.sh`,
   `set-edid.sh` and `auto-login.sh` (GDM, SDDM, LightDM, greetd) ship with the app and back
   `--install-edid`, `--size` and `--auto-login`. `set-edid.sh` writes the kernel's EDID override in
-  debugfs and turns the output off and on, so the desktop lists a new size with no reboot; a
-  systemd service sets it again at every boot.
+  debugfs and turns the output off and on, so the desktop lists a new size with no reboot, and
+  fails, keeping nothing, when the output's EDID in `/sys/class/drm` is not the new one (a driver
+  that ignores the override, as a virtual machine's); a systemd service sets it again at every boot.
 - `edid/virtual-monitor.bin`: the default EDID, equal to `edid.generate(DEFAULT_MODES)`; its clocks
   (`SAFE_CLOCKS_MHZ`) are standard ones every GPU generates, the RK3566 PLL included.
 - `virtual_monitor/edid_setup.py`: picks the output for the EDID (the one at boot, else a free
   external one from `/sys/class/drm`, HDMI first) and builds the `install-edid.sh` command that
   `--install-edid` (sudo or doas) and the window (pkexec) run; for `--size` and the Other size row, the
-  EDID with the size first and the default modes after it, and the `set-edid.sh` command; where no
-  new EDID can give the size (no virtual monitor at this boot), a backend that `adds_modes` (xrandr)
-  adds it with `add_mode`, and `--restore` adds it again at login.
+  EDID with the size first and the modes the output has now after it (read from its EDID in
+  `/sys/class/drm`, up to the 9 an EDID holds), so a size asked for before needs no password again,
+  and the `set-edid.sh` command; where no new EDID can give the size (no virtual monitor at this
+  boot), a backend that `adds_modes` (xrandr) adds it with `add_mode`, and `--restore` adds it again
+  at login. A virtual machine (an output of the Virtual kind) gets `VIRTUAL_MACHINE`, which says how
+  to change its size, instead of the advice to install the virtual monitor.
 - `assets/`: app icon, README banners and screenshot, GitHub social preview (SVG source and the
   1280×640 PNG uploaded in Settings) and the GitLab project avatar.
 - `install.sh`: per-user install of app, icon, launcher and the `~/.local/bin/virtual-monitor`
