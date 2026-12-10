@@ -19,99 +19,176 @@
 
 </div>
 
+O **Monitor virtual** faz uma saída HDMI ou DisplayPort livre agir como um monitor de verdade.
+Assim, uma máquina Linux sem tela ligada continua com o desktop na resolução que você quiser,
+pronta para VNC, RDP ou Jump Desktop.
+
 ## Por quê
 
-Uma máquina sem monitor ligado, como um mini PC, um computador de placa única (Raspberry Pi,
-Orange Pi), um desktop ou servidor guardado num canto ou um notebook de tampa fechada, entrega às
-ferramentas de área de trabalho remota, como VNC, RDP ou Jump Desktop, uma tela pequena, ou
-nenhuma. O Monitor virtual faz uma saída de vídeo livre agir como um monitor de verdade, com as
-resoluções que você escolher. Um app pequeno troca entre elas e lembra a sua escolha. As resoluções
-padrão são três ultrawide e a tela do iPad Air 11" (2360×1640), e o protocolo Fluid do Jump Desktop
-pode usá-la quando você conecta pelo tablet.
+Mini PCs, computadores de placa única (Raspberry Pi, Orange Pi), servidores guardados num canto e
+notebooks de tampa fechada costumam rodar sem monitor. Sem ele, a placa de vídeo não sabe quais
+resoluções usar, e as ferramentas de acesso remoto recebem uma tela pequena, ou nenhuma. Um dummy
+plug HDMI resolve isso no hardware, com uma lista fixa de resoluções. O Monitor virtual resolve no
+software, com as resoluções que você escolher.
 
-## Instalar
+## Como funciona
+
+1. Ele instala no kernel um **EDID**, os dados que um monitor envia para dizer quais resoluções
+   aceita. A saída passa a parecer ligada a um monitor.
+2. Um app pequeno e um comando trocam entre essas resoluções e lembram a sua escolha.
+3. Qualquer outro tamanho ganha um EDID novo na hora, sem reiniciar.
+
+## Requisitos
+
+- Linux com GTK 4 e libadwaita 1.5 ou mais nova (Debian 13, Ubuntu 24.04, Fedora 40 ou depois).
+- Uma saída HDMI ou DisplayPort livre, e sudo (ou doas) uma vez, na configuração.
+- Na NVIDIA, os módulos de kernel abertos com `nvidia-drm.modeset=1`.
+
+Máquina virtual já tem tela sem monitor: instale o app e pule o passo 3.
+
+## Começar
+
+**1. Instale as dependências**
 
 ```sh
 sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1     # Debian, Ubuntu, Pop!_OS, Armbian
 sudo dnf install python3-gobject gtk4 libadwaita            # Fedora
 sudo pacman -S python-gobject gtk4 libadwaita               # Arch
+```
+
+**2. Instale o app**
+
+```sh
 curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/get.sh | bash
 ```
 
 Isso coloca o **Virtual monitor** no menu de apps e o comando `virtual-monitor` em
-`~/.local/bin`, sem sudo. A janela precisa da libadwaita 1.5 ou mais nova (Debian 13, Ubuntu 24.04,
-Fedora 40 ou depois). Rode a mesma linha para atualizar; acrescente `-s -- --uninstall` depois
-de `bash` para remover, ou `VERSION=v0.8.0` antes de `bash` para fixar uma versão
-([CHANGELOG.md](CHANGELOG.md)). Num clone, `bash install.sh` faz o mesmo (`--help` lista as
-opções).
+`~/.local/bin`, sem sudo. Rode a mesma linha para atualizar.
 
-## Configurar o monitor virtual
-
-Uma vez por máquina, e depois reinicie:
+**3. Configure o monitor virtual** (uma vez por máquina)
 
 ```sh
-virtual-monitor --install-edid
-virtual-monitor --auto-login
+virtual-monitor --install-edid    # põe o EDID no boot
+virtual-monitor --auto-login      # abre o seu desktop no boot, já que não há ninguém para fazer o login
 sudo reboot
 ```
 
-O `--auto-login` faz o gerenciador de login (GDM, SDDM, LightDM ou greetd/COSMIC) abrir a sua sessão
-do desktop no boot, já que não há ninguém para fazer o login (o greetd não inicia servidor X, então
-precisa do COSMIC ou de uma sessão Wayland); `--auto-login off` desfaz. Quem estiver na máquina
-passa a entrar no desktop sem senha, e o acesso remoto continua com a senha dele. Encerrar a sessão
-a fecha até o próximo boot: feche só a janela do acesso remoto ou abra a sessão de novo com
-`sudo systemctl restart display-manager` (no greetd, antes `sudo rm -f /run/greetd.run`).
-
-Ele escolhe uma saída livre (HDMI primeiro, depois DisplayPort), gera o EDID dos modos padrão e
-pede o sudo (ou o doas) para colocá-lo no boot. A janela faz o mesmo pelo botão **Install** da página **Virtual
-EDID**, onde dá para mudar os modos. Acrescente `--output DP-1` para escolher a saída, ou
-`--modes '2560x1440 1920x1080'` para outras resoluções.
-Máquina virtual não precisa de nada disso: a tela dela já funciona sem monitor, então pule para
-a troca de resolução.
-
-A instalação edita a configuração de boot que encontrar (GRUB, kernelstub no Pop!_OS,
-systemd-boot, um UKI que o mkinitcpio ou o kernel-install monta, o `extlinux.conf` do U-Boot, o `cmdline.txt` do Raspberry Pi ou o `armbianEnv.txt`
-do Armbian) e guarda uma cópia `*.before-edid`; o cabeçalho do
-[scripts/install-edid.sh](scripts/install-edid.sh) diz como desfazer. Na NVIDIA, precisa dos
-módulos de kernel abertos (os únicos da RTX 50) com `nvidia-drm.modeset=1`. Se o driver ignorar o
-EDID, um dummy plug HDMI faz o mesmo papel no hardware.
+Depois do reboot, conecte pela sua ferramenta de acesso remoto e escolha uma resolução.
 
 ## Usar
 
-Abra o **Virtual monitor** pelo menu e toque num modo. Se você não apertar **Keep** em 15
-segundos, o modo anterior volta, então um modo sem imagem se desfaz sozinho. **Scale** fica
-salvo para cada resolução. Sem escala salva, os modos de tablet, como 2360×1640, ficam em 150% e os outros em 100% (no X11, só o XFCE
-muda a escala, pela escala de janelas na parte inteira e pelo DPI das fontes no resto).
+**No app**, escolha uma resolução. Se você não apertar **Keep** em 15 segundos, a anterior volta,
+então uma resolução sem imagem se desfaz sozinha. **Scale** fica salvo para cada resolução. Para um
+tamanho que não está na lista, como a tela do computador de onde você conecta, digite-o em **Other
+size** (`2880x1800` para um MacBook de 15").
 
-Para qualquer outro tamanho, como a tela do computador de onde você conecta, digite-o em **Other
-size** (`2880x1800` para um MacBook de 15"). Um tamanho que a saída não lista ganha um EDID novo
-na hora, sem reboot: a saída desliga por dois segundos e volta com ele, e ele fica em todo boot.
-Isso precisa de um driver que deixe trocar o EDID do kernel (não os módulos próprios da NVIDIA)
-e de um kernel sem lockdown, que recusa a troca (o Secure Boot o liga em algumas distribuições);
-nesses casos, ponha o tamanho em `--modes` e reinicie. O cabeçalho de
-[scripts/set-edid.sh](scripts/set-edid.sh) diz como voltar ao EDID instalado. No X11 sem o monitor
-virtual instalado, como numa máquina virtual, o xrandr acrescenta o tamanho, sem senha, e o login o
-acrescenta de novo.
-
-Ou use o terminal (num clone, `python3 virtual-monitor.py` faz o mesmo):
+**No terminal:**
 
 ```sh
-virtual-monitor --list                           # saídas e modos
+virtual-monitor --list                           # saídas e resoluções
 virtual-monitor --apply 2560x1080@59.98          # troca e lembra
 virtual-monitor --apply 1920x1080@60.00 --temp   # só troca
-virtual-monitor --next                           # próximo modo, para um atalho de teclado
-virtual-monitor --size 2880x1800                 # qualquer tamanho; um novo ganha EDID novo (sudo ou doas)
-virtual-monitor --scale 1.25                     # modo atual em 125%
+virtual-monitor --next                           # próxima resolução, para um atalho de teclado
+virtual-monitor --size 2880x1800                 # qualquer tamanho (um novo pede sudo)
+virtual-monitor --scale 1.25                     # resolução atual em 125%
 ```
 
-A resolução lembrada volta no login por uma entrada de autostart XDG. Gerenciadores de janela que
-não as rodam (sway, Hyprland, i3...) precisam de `virtual-monitor --restore` na própria configuração
-de início.
+O `virtual-monitor --help` lista todas as opções. O app acha a sessão do desktop sozinho, então o
+comando funciona também pelo SSH enquanto você está logado.
 
-Funciona no GNOME, COSMIC (Pop!_OS), compositores que o `wlr-randr` controla (sway, Hyprland,
-niri...), KDE Plasma e X11 (XFCE, MATE, i3). O app usa o primeiro deles que responde; se nenhum
-responde, o `--list` diz por que cada um falhou. Ele acha a sessão do desktop sozinho, então
-funciona também pelo SSH enquanto você está logado no desktop.
+## Sistemas aceitos
+
+| | |
+|---|---|
+| **Desktops** | GNOME, KDE Plasma, COSMIC (Pop!_OS), sway, Hyprland, niri, X11 (XFCE, MATE, i3) |
+| **Boot** | GRUB, systemd-boot, kernelstub (Pop!_OS), UKI, `extlinux.conf` do U-Boot, Raspberry Pi, Armbian |
+| **Login automático** | GDM, SDDM, LightDM, greetd |
+
+## Bom saber
+
+<details>
+<summary><b>Resoluções e saídas</b></summary>
+
+<br>
+
+As resoluções padrão são três ultrawide e a tela do iPad Air 11" (2360×1640), para o protocolo
+Fluid do Jump Desktop usá-la quando você conecta pelo tablet. Escolha outras com
+`--modes '2560x1440 1920x1080'` ou no campo **Modes** da página **Virtual EDID** do app, cujo botão
+**Install** faz o mesmo que o `--install-edid`. A configuração escolhe uma saída livre, HDMI
+primeiro; `--output DP-1` escolhe outra.
+
+</details>
+
+<details>
+<summary><b>Login automático</b></summary>
+
+<br>
+
+Quem estiver na máquina entra no desktop sem senha; o acesso remoto continua com a senha dele.
+`--auto-login off` desfaz. Encerrar a sessão a fecha até o próximo boot, então feche só a janela
+do acesso remoto, ou abra a sessão de novo com `sudo systemctl restart display-manager` (no greetd,
+antes `sudo rm -f /run/greetd.run`). O greetd não inicia servidor X, então precisa do COSMIC ou de
+uma sessão Wayland.
+
+</details>
+
+<details>
+<summary><b>Tamanhos novos sem reiniciar</b></summary>
+
+<br>
+
+Um tamanho que a saída não lista ganha um EDID novo: a saída desliga por dois segundos e volta com
+ele, e ele fica em todo boot. Isso precisa de um driver que deixe trocar o EDID do kernel (não os
+módulos próprios da NVIDIA) e de um kernel sem lockdown, que o Secure Boot liga em algumas
+distribuições. Fora disso, ponha o tamanho em `--modes` e reinicie. No X11 sem o monitor virtual
+instalado, como numa máquina virtual, o xrandr acrescenta o tamanho, sem senha. O cabeçalho de
+[scripts/set-edid.sh](scripts/set-edid.sh) diz como voltar ao EDID instalado.
+
+</details>
+
+<details>
+<summary><b>Escala</b></summary>
+
+<br>
+
+Sem escala salva, as resoluções de tablet, como 2360×1640, ficam em 150% e as outras em 100%. No
+X11, só o XFCE muda a escala, pela escala de janelas na parte inteira e pelo DPI das fontes no resto.
+
+</details>
+
+<details>
+<summary><b>sway, Hyprland, i3 e outros gerenciadores de janela</b></summary>
+
+<br>
+
+A resolução lembrada volta no login por uma entrada de autostart XDG. Gerenciadores de janela que
+não as rodam precisam de `virtual-monitor --restore` na própria configuração de início.
+
+</details>
+
+<details>
+<summary><b>Quando não funciona</b></summary>
+
+<br>
+
+O `virtual-monitor --list` diz por que cada backend de desktop falhou. Se o driver ignorar o EDID,
+um dummy plug HDMI faz o mesmo papel no hardware.
+
+</details>
+
+<details>
+<summary><b>Desfazer, desinstalar e versões</b></summary>
+
+<br>
+
+A configuração edita os arquivos de boot que encontrar e guarda uma cópia `*.before-edid` de cada
+um; o cabeçalho de [scripts/install-edid.sh](scripts/install-edid.sh) diz como desfazer. Para
+remover o app, acrescente `-s -- --uninstall` depois de `bash` na linha de instalação; para fixar
+uma versão, ponha `VERSION=v0.8.0` antes de `bash` ([CHANGELOG.md](CHANGELOG.md)). Num clone,
+`bash install.sh` faz o mesmo que a linha de instalação (`--help` lista as opções), e
+`python3 virtual-monitor.py` roda o comando.
+
+</details>
 
 <details>
 <summary><b>Fazer o seu próprio EDID</b></summary>

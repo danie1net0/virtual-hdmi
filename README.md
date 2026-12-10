@@ -19,97 +19,175 @@
 
 </div>
 
+**Virtual Monitor** makes a free HDMI or DisplayPort output act like a real monitor, so a Linux
+machine with no screen plugged in still has a desktop at the resolution you want, ready for VNC,
+RDP or Jump Desktop.
+
 ## Why
 
-A machine with no monitor plugged in, such as a mini PC, a single-board computer (Raspberry Pi,
-Orange Pi), a desktop or server in a closet, or a laptop with the lid closed, gives remote desktop
-tools such as VNC, RDP or Jump Desktop a small screen, or none. Virtual Monitor makes a free video
-output act like a real monitor with the resolutions you choose. A small app then switches between
-them and remembers your choice. The default resolutions are three ultrawide ones and the iPad Air
-11" screen (2360×1640), so Jump Desktop's Fluid protocol can match it when you connect from the
-tablet.
+Mini PCs, single-board computers (Raspberry Pi, Orange Pi), servers in a closet and laptops with
+the lid closed often run with no monitor. Without one, the graphics card does not know which
+resolutions to use, so remote desktop tools get a tiny screen or none at all. An HDMI dummy plug
+fixes this in hardware, with a fixed list of resolutions. Virtual Monitor fixes it in software,
+with the resolutions you choose.
 
-## Install
+## How it works
+
+1. It installs an **EDID**, the data a monitor sends to say which resolutions it supports, in the
+   kernel. The output then looks connected to a monitor.
+2. A small app and a command switch between those resolutions and remember your choice.
+3. Any other size gets a new EDID on the spot, without a reboot.
+
+## Requirements
+
+- Linux with GTK 4 and libadwaita 1.5 or newer (Debian 13, Ubuntu 24.04, Fedora 40 or later).
+- A free HDMI or DisplayPort output, and sudo (or doas) once, for the setup.
+- On NVIDIA, the open kernel modules with `nvidia-drm.modeset=1`.
+
+A virtual machine already has a display with no monitor: install the app and skip step 3.
+
+## Getting started
+
+**1. Install the dependencies**
 
 ```sh
 sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1     # Debian, Ubuntu, Pop!_OS, Armbian
 sudo dnf install python3-gobject gtk4 libadwaita            # Fedora
 sudo pacman -S python-gobject gtk4 libadwaita               # Arch
+```
+
+**2. Install the app**
+
+```sh
 curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/get.sh | bash
 ```
 
 This adds **Virtual monitor** to the app menu and the `virtual-monitor` command to
-`~/.local/bin`, without sudo. The window needs libadwaita 1.5 or newer (Debian 13, Ubuntu 24.04,
-Fedora 40 or later). Run the same line to update; add `-s -- --uninstall` after `bash` to
-remove it, or `VERSION=v0.8.0` before `bash` to pin a release ([CHANGELOG.md](CHANGELOG.md)). From
-a clone, `bash install.sh` does the same (`--help` lists the options).
+`~/.local/bin`, without sudo. Run the same line to update.
 
-## Set up the virtual monitor
-
-Once per machine, then reboot:
+**3. Set up the virtual monitor** (once per machine)
 
 ```sh
-virtual-monitor --install-edid
-virtual-monitor --auto-login
+virtual-monitor --install-edid    # adds the EDID to the boot
+virtual-monitor --auto-login      # opens your desktop at boot, since no one is there to log in
 sudo reboot
 ```
 
-`--auto-login` makes the display manager (GDM, SDDM, LightDM or greetd/COSMIC) open your desktop
-session at boot, since no one is there to log in (greetd starts no X server, so it needs COSMIC or a
-Wayland session); `--auto-login off` undoes it. Anyone at the machine then gets the desktop without
-a password, while remote access keeps its own. Logging out ends the session until the next boot:
-close the remote window instead, or open the session again with
-`sudo systemctl restart display-manager` (with greetd, `sudo rm -f /run/greetd.run` first).
+After the reboot, connect with your remote desktop tool and pick a resolution.
 
-It picks a free output (HDMI first, then DisplayPort), generates the EDID of the default modes and
-asks for sudo (or doas) to add it to the boot. The window does the same with the **Install** button on the
-**Virtual EDID** page, where you can also change the modes. Add `--output DP-1` to pick the
-output, or `--modes '2560x1440 1920x1080'` for other resolutions.
-A virtual machine needs none of this: its display already works with no monitor, so skip to
-the resolution switch.
+## Usage
 
-The install edits the boot setup it finds (GRUB, kernelstub on Pop!_OS, systemd-boot, a UKI that
-mkinitcpio or kernel-install builds, U-Boot's `extlinux.conf`, the Raspberry Pi's `cmdline.txt` or
-Armbian's `armbianEnv.txt`) and keeps a `*.before-edid` backup; the header of
-[scripts/install-edid.sh](scripts/install-edid.sh) says how to undo it. On NVIDIA it needs the
-open kernel modules (the only ones for RTX 50) with `nvidia-drm.modeset=1`. If the driver ignores
-the EDID, an HDMI dummy plug does the same job in hardware.
+**In the app**, pick a resolution. If you do not press **Keep** within 15 seconds, the previous
+one comes back, so a resolution with no picture undoes itself. **Scale** is saved for each
+resolution. For a size that is not listed, such as the screen of the computer you connect from,
+type it in **Other size** (`2880x1800` for a 15" MacBook).
 
-## Use
-
-Open **Virtual monitor** from the menu and tap a mode. If you do not press **Keep** within 15
-seconds, the previous mode comes back, so a mode without a picture undoes itself. **Scale** is
-saved for each resolution. Without a saved scale, tablet-like modes such as 2360×1640 get 150% and the others 100% (on X11, only XFCE scales,
-through its window scaling for the whole part and its font DPI for the rest).
-
-For any other size, such as the screen of the computer you connect from, type it in **Other
-size** (`2880x1800` for a 15" MacBook). A size the output does not list gets a new EDID right
-away, with no reboot: the output goes off for two seconds and comes back with it, and it stays
-at every boot. This needs a driver that lets the kernel's EDID be replaced (not NVIDIA's own
-modules) and no kernel lockdown, which refuses the write (Secure Boot turns it on in some
-distributions); there, add the size to `--modes` and reboot. The header of
-[scripts/set-edid.sh](scripts/set-edid.sh) says how to go back to the installed EDID. On X11 with no
-virtual monitor installed, as in a virtual machine, xrandr adds the size instead, with no password,
-and the login adds it again.
-
-Or use the terminal (from a clone, `python3 virtual-monitor.py` does the same):
+**In the terminal:**
 
 ```sh
-virtual-monitor --list                           # outputs and modes
+virtual-monitor --list                           # outputs and resolutions
 virtual-monitor --apply 2560x1080@59.98          # switch and remember
 virtual-monitor --apply 1920x1080@60.00 --temp   # switch only
-virtual-monitor --next                           # next mode, for a keyboard shortcut
-virtual-monitor --size 2880x1800                 # any size; a new one gets a new EDID (sudo or doas)
-virtual-monitor --scale 1.25                     # current mode at 125%
+virtual-monitor --next                           # next resolution, for a keyboard shortcut
+virtual-monitor --size 2880x1800                 # any size (a new one asks for sudo)
+virtual-monitor --scale 1.25                     # current resolution at 125%
 ```
 
-A remembered resolution comes back at login through an XDG autostart entry. Window managers that do
-not run those (sway, Hyprland, i3...) need `virtual-monitor --restore` in their own startup config.
+`virtual-monitor --help` lists every option. The app finds your desktop session by itself, so the
+command also works over SSH while you are logged in.
 
-Works on GNOME, COSMIC (Pop!_OS), compositors that `wlr-randr` drives (sway, Hyprland, niri...),
-KDE Plasma and X11 (XFCE, MATE, i3). The app uses the first of these that answers; if none does,
-`--list` says why each one failed. It finds your desktop session by itself, so it also works over
-SSH while you are logged in to the desktop.
+## Supported systems
+
+| | |
+|---|---|
+| **Desktops** | GNOME, KDE Plasma, COSMIC (Pop!_OS), sway, Hyprland, niri, X11 (XFCE, MATE, i3) |
+| **Boot setups** | GRUB, systemd-boot, kernelstub (Pop!_OS), UKI, U-Boot `extlinux.conf`, Raspberry Pi, Armbian |
+| **Auto-login** | GDM, SDDM, LightDM, greetd |
+
+## Good to know
+
+<details>
+<summary><b>Resolutions and outputs</b></summary>
+
+<br>
+
+The default resolutions are three ultrawide ones and the iPad Air 11" screen (2360×1640), so Jump
+Desktop's Fluid protocol can match it from the tablet. Choose others with
+`--modes '2560x1440 1920x1080'`, or in the **Modes** field of the app's **Virtual EDID** page,
+whose **Install** button does the same as `--install-edid`. The setup picks a free output, HDMI
+first; `--output DP-1` picks another.
+
+</details>
+
+<details>
+<summary><b>Auto-login</b></summary>
+
+<br>
+
+Anyone at the machine gets the desktop without a password; remote access keeps its own.
+`--auto-login off` undoes it. Logging out ends the session until the next boot, so close the
+remote window instead, or open the session again with `sudo systemctl restart display-manager`
+(with greetd, `sudo rm -f /run/greetd.run` first). greetd starts no X server, so it needs COSMIC or
+a Wayland session.
+
+</details>
+
+<details>
+<summary><b>New sizes without a reboot</b></summary>
+
+<br>
+
+A size the output does not list gets a new EDID: the output goes off for two seconds and comes
+back with it, and it stays at every boot. This needs a driver that lets the kernel's EDID be
+replaced (not NVIDIA's own modules) and no kernel lockdown, which Secure Boot turns on in some
+distributions. Otherwise, add the size to `--modes` and reboot. On X11 with no virtual monitor
+installed, as in a virtual machine, xrandr adds the size instead, with no password. The header of
+[scripts/set-edid.sh](scripts/set-edid.sh) says how to go back to the installed EDID.
+
+</details>
+
+<details>
+<summary><b>Scale</b></summary>
+
+<br>
+
+Without a saved scale, tablet-like resolutions such as 2360×1640 get 150% and the others 100%. On
+X11, only XFCE scales, through its window scaling for the whole part and its font DPI for the rest.
+
+</details>
+
+<details>
+<summary><b>sway, Hyprland, i3 and other window managers</b></summary>
+
+<br>
+
+A remembered resolution comes back at login through an XDG autostart entry. Window managers that
+do not run those need `virtual-monitor --restore` in their own startup config.
+
+</details>
+
+<details>
+<summary><b>When it does not work</b></summary>
+
+<br>
+
+`virtual-monitor --list` says why each desktop backend failed. If the driver ignores the EDID, an
+HDMI dummy plug does the same job in hardware.
+
+</details>
+
+<details>
+<summary><b>Undo, uninstall and versions</b></summary>
+
+<br>
+
+The setup edits the boot files it finds and keeps a `*.before-edid` copy of each; the header of
+[scripts/install-edid.sh](scripts/install-edid.sh) says how to undo it. To remove the app, add
+`-s -- --uninstall` after `bash` in the install line; to pin a release, put `VERSION=v0.8.0` before
+`bash` ([CHANGELOG.md](CHANGELOG.md)). From a clone, `bash install.sh` does the same as the install
+line (`--help` lists the options), and `python3 virtual-monitor.py` runs the command.
+
+</details>
 
 <details>
 <summary><b>Make your own EDID</b></summary>
