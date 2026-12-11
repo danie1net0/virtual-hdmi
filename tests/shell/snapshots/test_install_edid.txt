@@ -1021,6 +1021,78 @@ No EDID kept: the installed one is in use.
 Done: HDMI-A-2 gets the virtual monitor at the next boot. Reboot with: sudo reboot
 Then: virtual-monitor --list
 -- errors
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 2560x1440@60 (status 0)
+==> Copying the EDID to CASE/root/lib/firmware/edid/virtual-monitor.bin
+==> Adding the EDID to the boot image (kernel 6.1.0-test)
+==> Checking that the EDID is in the image
+    ok (lsinitramfs)
+==> Adjusting the kernel parameters with kernelstub
+No EDID kept: the installed one is in use.
+
+Done: Virtual-1 gets the virtual monitor at the next boot. Reboot with: sudo reboot
+Then: virtual-monitor --list
+-- errors
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 2560x1440@75 (status 0)
+==> Copying the EDID to CASE/root/lib/firmware/edid/virtual-monitor.bin
+==> Adding the EDID to the boot image (kernel 6.1.0-test)
+==> Checking that the EDID is in the image
+    ok (lsinitramfs)
+==> Adjusting the kernel parameters in CASE/root/boot/firmware/cmdline.txt
+quiet video=DP-2:e drm.edid_firmware=Virtual-1:edid/virtual-monitor.bin video=Virtual-1:2560x1440@75e
+No EDID kept: the installed one is in use.
+
+Done: Virtual-1 gets the virtual monitor at the next boot. Reboot with: sudo reboot
+Then: virtual-monitor --list
+-- errors
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 (status 0)
+==> Copying the EDID to CASE/root/lib/firmware/edid/virtual-monitor.bin
+==> Adding the EDID to the boot image (kernel 6.1.0-test)
+==> Checking that the EDID is in the image
+    ok (lsinitramfs)
+==> Adjusting the kernel parameters in CASE/root/boot/firmware/cmdline.txt
+quiet video=DP-2:e drm.edid_firmware=Virtual-1:edid/virtual-monitor.bin video=Virtual-1:e
+No EDID kept: the installed one is in use.
+
+Done: Virtual-1 gets the virtual monitor at the next boot. Reboot with: sudo reboot
+Then: virtual-monitor --list
+-- errors
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 2560x1440@60 (status 0)
+==> Copying the EDID to CASE/root/lib/firmware/edid/virtual-monitor.bin
+==> Adding the EDID to the boot image (kernel 6.1.0-test)
+==> Checking that the EDID is in the image
+    ok (lsinitrd)
+==> Adjusting the kernel parameters in CASE/root/etc/default/grub.d/99-virtual-monitor.cfg
+# Virtual monitor EDID, written by install-edid.sh. To undo: delete this file and run update-grub (a drm.edid_firmware= of your own in GRUB_CMDLINE_LINUX_DEFAULT of /etc/default/grub moved here: put it back there).
+GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT drm.edid_firmware=Virtual-1:edid/virtual-monitor.bin video=Virtual-1:2560x1440@60e"
+No EDID kept: the installed one is in use.
+
+Done: Virtual-1 gets the virtual monitor at the next boot. Reboot with: sudo reboot
+Then: virtual-monitor --list
+-- errors
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 2560x1440 (status 1)
+-- errors
+Invalid MODE: 2560x1440 (like 2560x1440@60)
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 x1440@60 (status 1)
+-- errors
+Invalid MODE: x1440@60 (like 2560x1440@60)
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 2560x@60 (status 1)
+-- errors
+Invalid MODE: 2560x@60 (like 2560x1440@60)
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 2560x1440@ (status 1)
+-- errors
+Invalid MODE: 2560x1440@ (like 2560x1440@60)
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 2560-1440@60 (status 1)
+-- errors
+Invalid MODE: 2560-1440@60 (like 2560x1440@60)
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 a2560x1440@60 (status 1)
+-- errors
+Invalid MODE: a2560x1440@60 (like 2560x1440@60)
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 2560x1440@60a (status 1)
+-- errors
+Invalid MODE: 2560x1440@60a (like 2560x1440@60)
+== install-edid.sh PROJECT/edid/virtual-monitor.bin Virtual-1 2560x1440@60 rm (status 1)
+-- errors
+Invalid MODE: 2560x1440@60 rm (like 2560x1440@60)
 == install-edid.sh PROJECT/edid/virtual-monitor.bin (status 0)
 ==> Copying the EDID to CASE/root/lib/firmware/edid/virtual-monitor.bin
 ==> Adding the EDID to the boot image (kernel 6.1.0-test)

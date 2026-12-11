@@ -71,9 +71,9 @@ class CliTest(unittest.TestCase):
             mock.patch("shutil.which", side_effect=lambda tool: self.tools.get(tool)),
             # Not the outputs of the machine that runs the tests
             mock.patch.object(cli.edid_setup, "current_timings", return_value=[]),
-            mock.patch.object(cli.edid_setup, "virtual_machine", side_effect=lambda *_arguments: self.virtual_machine),
+            mock.patch.object(cli.edid_setup, "virtual_output", side_effect=lambda *_arguments: self.virtual_output),
         ]
-        self.virtual_machine = False
+        self.virtual_output = None
         self.tools = {"sudo": "/usr/bin/sudo", "doas": "/usr/bin/doas"}
         for patcher in patches:
             patcher.start()
@@ -247,13 +247,14 @@ class CliTest(unittest.TestCase):
         self.assertEqual((code, error_output), (1, cli.NO_EXTERNAL_OUTPUT + "\n"))
         call.assert_not_called()
 
-    def test_install_edid_in_a_virtual_machine(self):
-        self.virtual_machine = True
-        with mock.patch.object(cli.edid_setup, "external_outputs", return_value=[]):
-            code, _standard_output, error_output, call = self.run_install(["--install-edid"], target=None)
+    def test_install_edid_on_a_virtual_machines_output_gives_the_first_mode_at_boot(self):
+        code, standard_output, error_output, call = self.run_install(["--install-edid", "--modes", "2560x1440 1920x1080"], target="Virtual-1")
 
-        self.assertEqual((code, error_output), (1, cli.edid_setup.VIRTUAL_MACHINE + "\n"))
-        call.assert_not_called()
+        self.addCleanup(cli.edid_setup.remove_edids)
+        self.assertEqual((code, standard_output, error_output), (0, "Installing the virtual monitor on Virtual-1\n", ""))
+        command = call.call_args.args[0]
+        self.assertEqual(command[-2:], ["Virtual-1", cli.edid_setup.boot_mode(cli.edid.parse_mode("2560x1440"))])
+        self.assertEqual(Path(command[-3]).read_bytes(), cli.edid.generate(["2560x1440", "1920x1080"])[1])
 
     def test_install_edid_that_cannot_be_written(self):
         with mock.patch("tempfile.mkdtemp", side_effect=OSError(28, "No space left on device")):
@@ -494,13 +495,72 @@ class CliTest(unittest.TestCase):
         call.assert_not_called()
         self.assertEqual(self.backend.applied, [])
 
-    def test_new_size_in_a_virtual_machine_says_how_to_change_its_size(self):
-        self.virtual_machine = True
-        with mock.patch.object(displays, "command_line_connector", return_value=None):
-            code, standard_output, error_output, call, _sleep = self.run_size(["--size", "2880x1800"])
+    def run_boot_size(self, command_line_arguments, code=0):
+        """Runs --size in a virtual machine whose display tool adds no mode; install-edid.sh ends with code."""
+        self.virtual_output = "Virtual-1"
+        self.backend = Backend({"Virtual-1": [mode("1280x800@74.99", current=True)]})
+        with mock.patch.object(cli.subprocess, "call", return_value=code) as call, mock.patch("os.geteuid", return_value=1000):
+            result = self.run_cli(command_line_arguments)
+
+        self.addCleanup(cli.edid_setup.remove_edids)
+        return (*result, call)
+
+    def test_new_size_in_a_virtual_machine_comes_at_boot(self):
+        code, standard_output, error_output, call = self.run_boot_size(["--size", "2560x1440"])
+
+        timing = cli.edid.parse_mode("2560x1440")
+        self.assertEqual((code, error_output), (0, ""))
+        self.assertEqual(
+            standard_output,
+            "A virtual machine takes a new size at boot: installing the virtual monitor with 2560x1440\n"
+            "After the reboot, switch to it with: virtual-monitor --size 2560x1440\n",
+        )
+        command = call.call_args.args[0]
+        self.assertEqual(command[:3], ["sudo", "bash", str(cli.edid_setup.INSTALL_SCRIPT)])
+        self.assertEqual(command[-2:], ["Virtual-1", cli.edid_setup.boot_mode(timing)])
+        self.assertEqual(Path(command[-3]).read_bytes(), cli.edid.generate(["2560x1440", *cli.edid.DEFAULT_MODES])[1])
+        self.assertEqual(self.backend.applied, [])
+        self.assertIsNone(choice.load())
+
+    def test_new_size_in_a_virtual_machine_stops_when_the_install_fails(self):
+        code, standard_output, error_output, call = self.run_boot_size(["--size", "2560x1440"], code=1)
+
+        self.assertEqual((code, error_output), (1, ""))
+        self.assertEqual(standard_output, "A virtual machine takes a new size at boot: installing the virtual monitor with 2560x1440\n")
+        call.assert_called_once()
+
+    def test_new_size_in_a_virtual_machine_needs_sudo_or_doas(self):
+        self.tools = {}
+        code, standard_output, error_output, call = self.run_boot_size(["--size", "2560x1440"])
+
+        self.assertEqual((code, standard_output, error_output), (1, "", cli.NO_ELEVATION + "\n"))
+        call.assert_not_called()
+
+    def test_new_size_in_a_virtual_machine_whose_edid_cannot_be_written(self):
+        with mock.patch("tempfile.mkdtemp", side_effect=OSError(30, "Read-only file system")):
+            code, standard_output, error_output, call = self.run_boot_size(["--size", "2560x1440"])
 
         self.assertEqual((code, standard_output), (1, ""))
-        self.assertEqual(error_output, cli.edid_setup.VIRTUAL_MACHINE + "\n")
+        self.assertEqual(error_output, "Cannot write the EDID file, so nothing changed: [Errno 30] Read-only file system\n")
+        call.assert_not_called()
+
+    def test_listed_size_in_a_virtual_machine_applies_it(self):
+        code, standard_output, error_output, call = self.run_boot_size(["--size", "1280x800"])
+
+        self.assertEqual((code, standard_output, error_output), (0, "applied 1280x800@74.99 on Virtual-1\n", ""))
+        call.assert_not_called()
+
+    def test_new_size_in_a_virtual_machine_with_the_virtual_monitor_is_added_through_xrandr(self):
+        """Its driver takes no new EDID while it runs, even with the virtual monitor installed at boot."""
+        self.virtual_output = "Virtual-1"
+        self.backend = AddingBackend({"Virtual-1": [mode("1280x800@74.99", current=True)]})
+        with mock.patch.object(displays, "command_line_connector", return_value="Virtual-1"):
+            code, standard_output, error_output, call, _sleep = self.run_size(["--size", "3440x1440"])
+
+        timing = cli.edid.parse_mode("3440x1440")
+        self.assertEqual((code, error_output), (0, ""))
+        self.assertTrue(standard_output.startswith("Adding 3440x1440 to Virtual-1\n"))
+        self.assertEqual(self.backend.added, [("Virtual-1", timing)])
         call.assert_not_called()
 
     def test_new_size_without_the_virtual_monitor_is_added_through_xrandr(self):

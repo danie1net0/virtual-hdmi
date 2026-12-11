@@ -226,10 +226,11 @@ def add_size(timing, backend, connector, standard_output, error_output):
 def set_size(text, timing, backend, connector, before, standard_output, error_output):
     """Gives the virtual monitor an EDID with the size in text and returns its mode once the desktop
     lists it (before is the listing of the output before the change, edid_setup.listing); None after
-    saying why not (set-edid.sh says it when it fails). Where no new EDID can give it, as with no
-    virtual monitor at this boot, a display tool that adds modes (xrandr) gives it instead."""
+    saying why not (set-edid.sh says it when it fails). Where no new EDID can give it now, as with no
+    virtual monitor at this boot or in a virtual machine, a display tool that adds modes (xrandr,
+    wlr-randr) gives it instead."""
     refusal = edid_setup.size_refusal(backend, connector, f"{timing.width}x{timing.height}")
-    if refusal and backend.adds_modes:
+    if backend.adds_modes and (refusal or edid_setup.virtual_output()):
         return add_size(timing, backend, connector, standard_output, error_output)
 
     if refusal:
@@ -258,8 +259,32 @@ def set_size(text, timing, backend, connector, before, standard_output, error_ou
     return mode
 
 
+def install_size(text, timing, standard_output, error_output):
+    """--size in a virtual machine whose display tool adds no mode (edid_setup.at_boot): installs the
+    virtual monitor with the size in text (whose timing is timing), which the desktop lists after a
+    restart."""
+    elevation = elevate()
+    if elevation is None:
+        print(NO_ELEVATION, file=error_output)
+        return 1
+
+    try:
+        command = edid_setup.boot_size_command(timing, elevation)
+    except OSError as error:
+        print(edid_setup.WRITE_FAILED.format(error=error), file=error_output)
+        return 1
+
+    print(f"A virtual machine takes a new size at boot: installing the virtual monitor with {text}", file=standard_output)
+    if subprocess.call(command) != 0:
+        return 1
+
+    print(f"After the reboot, switch to it with: virtual-monitor --size {text}", file=standard_output)
+    return 0
+
+
 def apply_size(arguments, backend, connector, standard_output, error_output):
-    """--size: the listed mode of that size, or else a new EDID with it."""
+    """--size: the listed mode of that size, or else a new EDID with it, at the next boot in a virtual
+    machine."""
     try:
         timing = edid.parse_mode(arguments.size)
     except edid.EdidError as error:
@@ -270,6 +295,9 @@ def apply_size(arguments, backend, connector, standard_output, error_output):
     mode = edid_setup.listed_mode(modes, arguments.size, timing)
     if mode is not None:
         return switch(arguments, backend, connector, mode, standard_output)
+
+    if edid_setup.at_boot(backend):
+        return install_size(arguments.size, timing, standard_output, error_output)
 
     before = edid_setup.listing(modes)
     mode = set_size(arguments.size, timing, backend, connector, before, standard_output, error_output)
@@ -346,13 +374,9 @@ def elevate():
 
 
 def no_output_text():
-    """Why --install-edid found no output: every external one has something plugged in, or there is
-    none, as in a virtual machine, which needs no virtual monitor."""
+    """Why --install-edid found no output: every external one has something plugged in, or there is none."""
     if edid_setup.external_outputs():
         return NO_FREE_OUTPUT
-
-    if edid_setup.virtual_machine():
-        return edid_setup.VIRTUAL_MACHINE
 
     return NO_EXTERNAL_OUTPUT
 

@@ -44,8 +44,9 @@ software, com as resoluções que você escolher.
 - Uma saída HDMI ou DisplayPort livre, e sudo (ou doas) uma vez, na configuração.
 - Na NVIDIA, os módulos de kernel abertos com `nvidia-drm.modeset=1`.
 
-Máquina virtual já tem tela sem monitor, com os tamanhos dados pelo hipervisor: instale o app e
-pule o passo 3.
+Máquina virtual já tem tela sem monitor. Para dar a ela um tamanho que o hipervisor não oferece,
+instale o app e use `--size` (ou a linha **Other size**): no X11 e nos compositores wlroots (sway,
+Hyprland) o tamanho vem na hora; nos outros ele é instalado e vem depois de reiniciar.
 
 ## Começar
 
@@ -142,8 +143,8 @@ Um tamanho que a saída não lista ganha um EDID novo: a saída desliga por dois
 ele, e ele fica em todo boot. Os tamanhos pedidos antes também ficam no EDID, até nove modos, então
 voltar a um deles não pede senha. Isso precisa de um driver que deixe trocar o EDID do kernel (não
 os módulos próprios da NVIDIA) e de um kernel sem lockdown, que o Secure Boot liga em algumas
-distribuições. Fora disso, ponha o tamanho em `--modes` e reinicie. No X11 sem o monitor virtual
-instalado, como numa máquina virtual, o xrandr acrescenta o tamanho, sem senha. O cabeçalho de
+distribuições. Fora disso, ponha o tamanho em `--modes` e reinicie. Sem o monitor virtual
+instalado, o xrandr (X11) e o wlr-randr (sway, Hyprland) acrescentam o tamanho, sem senha. O cabeçalho de
 [scripts/set-edid.sh](scripts/set-edid.sh) diz como voltar ao EDID instalado.
 
 </details>

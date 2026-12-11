@@ -936,8 +936,15 @@ def wlr_mode(mode_id):
     return f"{mode_id}Hz"
 
 
+def wlr_custom_mode(timing):
+    """The --custom-mode of wlr-randr for timing (an edid.Timing), which wlroots takes to a thousandth
+    of a hertz."""
+    return f"{timing.width}x{timing.height}@{timing.refresh:.3f}Hz"
+
+
 class WlrBackend(Backend):
     name = "Wayland (wlr-randr)"
+    adds_modes = True
 
     @staticmethod
     def requirement():
@@ -945,6 +952,13 @@ class WlrBackend(Backend):
 
     def outputs(self):
         return parse_wlr(run(["wlr-randr"]))
+
+    def add_mode(self, connector, timing):
+        """Sets a mode of timing (an edid.Timing) on connector: wlroots lists only the modes the output
+        offers, so a custom one comes in at once, and wlr-randr then lists it as the current mode until
+        another one takes its place. Switching to it with --mode keeps it: wlroots takes that mode,
+        which it made, as the custom one it has."""
+        run(["wlr-randr", "--output", connector, "--custom-mode", wlr_custom_mode(timing)], timeout=APPLY_TIMEOUT_SECONDS)
 
     def apply(self, change):
         run(

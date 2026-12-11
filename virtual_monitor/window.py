@@ -172,13 +172,9 @@ def combo_row(title, choices):
 
 
 def no_output_text():
-    """Why there is no output for the EDID: every external one has something plugged in, or there is
-    none, as in a virtual machine, which needs no virtual monitor."""
+    """Why there is no output for the EDID: every external one has something plugged in, or there is none."""
     if edid_setup.external_outputs():
         return NO_FREE_OUTPUT
-
-    if edid_setup.virtual_machine():
-        return edid_setup.VIRTUAL_MACHINE
 
     return NO_EXTERNAL_OUTPUT
 
@@ -672,14 +668,19 @@ class Window(Adw.ApplicationWindow):
 
     def set_size(self, text, timing, before):
         """Gives the virtual monitor an EDID with the size in text, then waits for the desktop to list
-        it; before is the listing of the output now, which the desktop may still show for a moment."""
+        it; before is the listing of the output now, which the desktop may still show for a moment. A
+        virtual machine gets it at the next boot, unless the display tool adds modes."""
+        if edid_setup.at_boot(self.backend):
+            self.install_size(text, timing)
+            return
+
         try:
             refusal = edid_setup.size_refusal(self.backend, self.connector, f"{timing.width}×{timing.height}")
         except Exception as error:  # a display tool or DBus failed
             self.report(f"Failed: {error}")
             return
 
-        if refusal and self.backend.adds_modes:
+        if self.backend.adds_modes and (refusal or edid_setup.virtual_output()):
             self.add_size(timing)
             return
 
@@ -697,9 +698,20 @@ class Window(Adw.ApplicationWindow):
         self.waiting_size = pending
         self.run_script(command, functools.partial(self.after_size, pending))
 
+    def install_size(self, text, timing):
+        """Installs the virtual monitor with the size in text (whose timing is timing) on the virtual
+        machine's output, then offers to restart, after which the desktop lists it."""
+        try:
+            command = edid_setup.boot_size_command(timing, ["pkexec"])
+        except OSError as error:
+            self.report(edid_setup.WRITE_FAILED.format(error=error))
+            return
+
+        self.run_script(command, functools.partial(self.after_install, f"virtual-monitor --size {text}"))
+
     def add_size(self, timing):
-        """Gives the output the size of timing through the display tool (xrandr), with no EDID or
-        password, and switches to it."""
+        """Gives the output the size of timing through the display tool (xrandr, wlr-randr), with no
+        EDID or password, and switches to it."""
         previous = self.mode_on_screen()
         try:
             mode = edid_setup.add_size(self.backend, self.connector, timing)

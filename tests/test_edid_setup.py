@@ -108,25 +108,36 @@ class OutputsTest(DrmTestCase):
         self.assertEqual(edid_setup.outputs(self.drm), [("Virtual-1", "connected"), ("HDMI-A-1", "connected")])
         self.assertEqual(edid_setup.outputs(self.drm / "missing"), [])
 
-    def test_a_virtual_output_is_a_virtual_machine(self):
+    def test_virtual_output_is_the_first_virtual_one(self):
+        self.output("card0-Virtual-2", "connected")
         self.output("card0-Virtual-1", "connected")
-        self.assertTrue(edid_setup.virtual_machine(self.drm))
+        self.output("card1-HDMI-A-1", "disconnected")
+        self.assertEqual(edid_setup.virtual_output(self.drm), "Virtual-1")
 
-    def test_other_outputs_are_no_virtual_machine(self):
+    def test_other_outputs_are_no_virtual_output(self):
         self.output("card1-HDMI-A-1", "disconnected")
         self.output("card1-eDP-1", "connected")
         (self.drm / "card0-Virtual-1").mkdir()  # no status: no output
 
-        self.assertFalse(edid_setup.virtual_machine(self.drm))
-        self.assertFalse(edid_setup.virtual_machine(self.drm / "missing"))
+        self.assertIsNone(edid_setup.virtual_output(self.drm))
+        self.assertIsNone(edid_setup.virtual_output(self.drm / "missing"))
 
-    def test_no_new_size_without_the_virtual_monitor_installed(self):
-        self.output("card1-HDMI-A-1", "disconnected")
-        self.assertEqual(edid_setup.not_installed_text(self.drm), edid_setup.NOT_INSTALLED)
-
-    def test_a_virtual_machine_needs_no_new_size(self):
+    def test_target_without_a_free_output_is_the_virtual_machines(self):
+        self.output("card1-HDMI-A-1", "connected")
         self.output("card0-Virtual-1", "connected")
-        self.assertEqual(edid_setup.not_installed_text(self.drm), edid_setup.VIRTUAL_MACHINE)
+        with mock.patch.object(displays, "command_line_connector", return_value=None):
+            self.assertEqual(edid_setup.target_output(self.drm), "Virtual-1")
+
+    def test_target_prefers_a_free_output_to_the_virtual_machines(self):
+        self.output("card1-HDMI-A-1", "disconnected")
+        self.output("card0-Virtual-1", "connected")
+        with mock.patch.object(displays, "command_line_connector", return_value=None):
+            self.assertEqual(edid_setup.target_output(self.drm), "HDMI-A-1")
+
+    def test_no_target(self):
+        self.output("card1-HDMI-A-1", "connected")
+        with mock.patch.object(displays, "command_line_connector", return_value=None):
+            self.assertIsNone(edid_setup.target_output(self.drm))
 
 
 class CurrentTimingsTest(DrmTestCase):
@@ -220,6 +231,20 @@ class InstallTest(unittest.TestCase):
         script = str(ROOT / "scripts" / "install-edid.sh")
         self.assertEqual(edid_setup.install_command(Path("/tmp/edid.bin"), "DP-1", ["sudo"]), ["sudo", "bash", script, "/tmp/edid.bin", "DP-1"])
         self.assertEqual(edid_setup.install_command(Path("/tmp/edid.bin"), "DP-1", []), ["bash", script, "/tmp/edid.bin", "DP-1"])
+
+    def test_install_command_gives_a_virtual_output_the_first_mode(self):
+        path = edid_setup.write_edid(["2560x1440:75", "1920x1080"])
+        self.addCleanup(edid_setup.remove_edids)
+        script = str(ROOT / "scripts" / "install-edid.sh")
+
+        command = edid_setup.install_command(path, "Virtual-1", ["pkexec"])
+
+        self.assertEqual(command, ["pkexec", "bash", script, str(path), "Virtual-1", "2560x1440@75"])
+
+    def test_boot_mode_rounds_the_rate_to_whole_hertz(self):
+        self.assertEqual(edid_setup.boot_mode(edid.Timing(2560, 1440, 241500, 2720, 1481)), "2560x1440@60")
+        self.assertEqual(edid_setup.boot_mode(edid.Timing(1920, 1080, 148350, 2200, 1125)), "1920x1080@60")
+        self.assertEqual(edid_setup.boot_mode(edid.Timing(1920, 1080, 145000, 2200, 1125)), "1920x1080@59")
 
     def test_install_script_ships_with_the_app(self):
         self.assertTrue(edid_setup.INSTALL_SCRIPT.is_file())
@@ -469,10 +494,8 @@ class CustomSizeTest(unittest.TestCase):
     def test_a_new_size_needs_the_virtual_monitor(self):
         with mock.patch.object(displays, "command_line_connector", return_value=None), mock.patch.object(
             displays, "virtual_connectors", side_effect=AssertionError("not asked")
-        ), mock.patch.object(edid_setup, "not_installed_text", return_value="not installed") as not_installed_text:
-            self.assertEqual(edid_setup.size_refusal(OutputsBackend({"HDMI-1": []}), "HDMI-1", "2880x1800"), "not installed")
-
-        not_installed_text.assert_called_once_with()
+        ):
+            self.assertEqual(edid_setup.size_refusal(OutputsBackend({"HDMI-1": []}), "HDMI-1", "2880x1800"), edid_setup.NOT_INSTALLED)
 
     def test_a_new_size_goes_to_the_virtual_monitors_output(self):
         with mock.patch.object(displays, "command_line_connector", return_value="HDMI-A-1"):
@@ -526,3 +549,30 @@ class AddSizeTest(unittest.TestCase):
         backend = AddingBackend([listed(1920, 1080, 60.0)])
 
         self.assertIsNone(edid_setup.add_size(backend, "HDMI-1", edid.parse_mode("3440x1440")))
+
+
+class AtBootTest(unittest.TestCase):
+    def test_a_virtual_machine_takes_a_new_size_at_boot(self):
+        with mock.patch.object(edid_setup, "virtual_output", return_value="Virtual-1"):
+            self.assertTrue(edid_setup.at_boot(OutputsBackend({})))
+            self.assertFalse(edid_setup.at_boot(AddingBackend([])))
+
+    def test_other_machines_take_it_now(self):
+        with mock.patch.object(edid_setup, "virtual_output", return_value=None):
+            self.assertFalse(edid_setup.at_boot(OutputsBackend({})))
+            self.assertFalse(edid_setup.at_boot(AddingBackend([])))
+
+    def test_boot_size_command_installs_the_size_on_the_virtual_output(self):
+        timing = edid.parse_mode("2560x1440")
+        current = timings("1920x1200", *edid.DEFAULT_MODES)
+        with mock.patch.object(edid_setup, "virtual_output", return_value="Virtual-1"), mock.patch.object(
+            edid_setup, "current_timings", return_value=current
+        ) as current_timings:
+            command = edid_setup.boot_size_command(timing, ["sudo"])
+
+        written = Path(command[-3])
+        self.addCleanup(edid_setup.remove_edids)
+        script = str(edid_setup.INSTALL_SCRIPT)
+        self.assertEqual(command, ["sudo", "bash", script, str(written), "Virtual-1", edid_setup.boot_mode(timing)])
+        self.assertEqual(written.read_bytes(), edid.generate(["2560x1440", "1920x1200", *edid.DEFAULT_MODES])[1])
+        current_timings.assert_called_once_with("Virtual-1")

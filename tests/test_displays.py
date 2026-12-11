@@ -1273,10 +1273,23 @@ class CommandBackendsTest(unittest.TestCase):
             ["319.75", "3440", "3488", "3520", "3600", "1440", "1443", "1453", "1481", "+hsync", "+vsync"],
         )
 
-    def test_only_xrandr_adds_modes(self):
+    def test_only_xrandr_and_wlr_randr_add_modes(self):
         self.assertTrue(displays.XrandrBackend.adds_modes)
+        self.assertTrue(displays.WlrBackend.adds_modes)
         self.assertFalse(displays.Backend.adds_modes)
-        self.assertFalse(displays.WlrBackend.adds_modes)
+        self.assertFalse(displays.KScreenBackend.adds_modes)
+        self.assertFalse(displays.CosmicBackend.adds_modes)
+        self.assertFalse(displays.MutterBackend.adds_modes)
+
+    def test_wlr_randr_sets_a_custom_mode(self):
+        timing = edid.Timing(2560, 1440, 241500, 2720, 1481)
+        with mock.patch.object(displays, "run", return_value="") as run:
+            displays.WlrBackend().add_mode("Virtual-1", timing)
+
+        run.assert_called_once_with(
+            ["wlr-randr", "--output", "Virtual-1", "--custom-mode", "2560x1440@59.951Hz"], timeout=displays.APPLY_TIMEOUT_SECONDS
+        )
+        self.assertEqual(displays.wlr_custom_mode(edid.Timing(1920, 1080, 148500, 2200, 1125)), "1920x1080@60.000Hz")
 
     def test_xrandr_adds_a_mode_named_after_its_size(self):
         timing = edid.Timing(3440, 1440, 319750, 3600, 1481)

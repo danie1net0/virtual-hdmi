@@ -28,7 +28,6 @@ edid.CLOCK_TOO_HIGH = 'Clock above {maximum:g} MHz, the highest HDMI 1.4 clock: 
 edid.TMDS_STEP_KHZ = 5000
 edid.MINIMUM_TMDS_KHZ = 165000
 edid_setup.NOT_INSTALLED = 'The virtual monitor is not installed at this boot, so no output takes a new EDID. Install it first and reboot: virtual-monitor --install-edid'
-edid_setup.VIRTUAL_MACHINE = "This is a virtual machine: its video output takes its sizes from the hypervisor, not from an EDID, so it needs no virtual monitor. Resize the viewer's window (with the guest tools, such as spice-vdagent or open-vm-tools, the screen follows it) or set the size in the virtual machine's video settings. On X11, virtual-monitor --size WIDTHxHEIGHT adds any size through xrandr."
 edid_setup.NOT_VIRTUAL_OUTPUT = "{connector} does not list {size}, and a new size goes only to the virtual monitor's output, which the desktop does not list now, as when it is off: turn it on in the display settings first"
 edid_setup.WAIT_ATTEMPTS = 20
 edid_setup.WAIT_MILLISECONDS = 500

@@ -891,6 +891,38 @@ status_is 0 "installs on the output given as argument"
 called "kernelstub -a drm.edid_firmware=HDMI-A-2:edid/virtual-monitor.bin video=HDMI-A-2:e"
 contains "$OUTPUT" "Done: HDMI-A-2 gets the virtual monitor" "says which output gets it"
 
+echo "# mode"
+# A virtual machine's output: video=OUTPUT:MODEe adds the size where the driver reads no EDID
+pop ""
+run_script "$SCRIPT" "$EDID" Virtual-1 2560x1440@60
+status_is 0 "installs with a mode"
+called "kernelstub -a drm.edid_firmware=Virtual-1:edid/virtual-monitor.bin video=Virtual-1:2560x1440@60e"
+contains "$OUTPUT" "Done: Virtual-1 gets the virtual monitor" "says which output gets it with a mode"
+
+raspberry boot/firmware/cmdline.txt "quiet drm.edid_firmware=Virtual-1:edid/virtual-monitor.bin video=Virtual-1:1920x1080@60e video=DP-2:e"
+run_script "$SCRIPT" "$EDID" Virtual-1 2560x1440@75
+status_is 0 "installs another mode"
+check "replaces the video= of the earlier mode and keeps the other output's" test "$(cat "$ROOT/boot/firmware/cmdline.txt")" = "quiet video=DP-2:e drm.edid_firmware=Virtual-1:edid/virtual-monitor.bin video=Virtual-1:2560x1440@75e"
+
+run_script "$SCRIPT" "$EDID" Virtual-1
+status_is 0 "installs without a mode after one"
+check "without a mode, the video= word is video=OUTPUT:e again" test "$(cat "$ROOT/boot/firmware/cmdline.txt")" = "quiet video=DP-2:e drm.edid_firmware=Virtual-1:edid/virtual-monitor.bin video=Virtual-1:e"
+
+# Debian in a virtual machine: the update-grub file, which the script checks, has the mode
+grub_drop_in "quiet"
+stub update-grub
+run_script "$SCRIPT" "$EDID" Virtual-1 2560x1440@60
+status_is 0 "installs with a mode through update-grub"
+check "the GRUB command line ends with the video= of the mode" test "$(grub_command_line)" = "console=tty1 drm.edid_firmware=Virtual-1:edid/virtual-monitor.bin video=Virtual-1:2560x1440@60e"
+
+for mode in 2560x1440 x1440@60 2560x@60 2560x1440@ 2560-1440@60 a2560x1440@60 2560x1440@60a '2560x1440@60 rm'; do
+    new_case
+    run_script "$SCRIPT" "$EDID" Virtual-1 "$mode"
+    status_is 1 "refuses the mode $mode"
+    contains "$ERRORS" "Invalid MODE: $mode (like 2560x1440@60)" "says the mode $mode is invalid"
+    check "copies nothing with the mode $mode" test ! -e "$ROOT/lib"
+done
+
 echo "# another output"
 # The kernel takes the first entry whose name starts the output's name: DP-1 also names DP-10
 raspberry boot/firmware/cmdline.txt "quiet drm.edid_firmware=DP-1:edid/mine.bin"

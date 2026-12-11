@@ -95,7 +95,6 @@ class InterfaceTextsTest(SnapshotTestCase):
             "edid.TMDS_STEP_KHZ": edid.TMDS_STEP_KHZ,
             "edid.MINIMUM_TMDS_KHZ": edid.MINIMUM_TMDS_KHZ,
             "edid_setup.NOT_INSTALLED": edid_setup.NOT_INSTALLED,
-            "edid_setup.VIRTUAL_MACHINE": edid_setup.VIRTUAL_MACHINE,
             "edid_setup.NOT_VIRTUAL_OUTPUT": edid_setup.NOT_VIRTUAL_OUTPUT,
             "edid_setup.WAIT_ATTEMPTS": edid_setup.WAIT_ATTEMPTS,
             "edid_setup.WAIT_MILLISECONDS": edid_setup.WAIT_MILLISECONDS,

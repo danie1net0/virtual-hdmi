@@ -8,7 +8,8 @@
 #   gnome  Mutter nested on Xvfb, three dummy modes   GNOME (Mutter): switch, --next, scale
 #   kde    KWin's virtual output, one mode            KDE Plasma (kscreen-doctor): scale, with
 #                                                     wlr-randr installed, which KWin refuses
-#   sway   sway headless, one mode                    Wayland (wlr-randr): scale
+#   sway   sway headless, one mode                    Wayland (wlr-randr): scale, and --size
+#                                                     through a custom mode
 #
 # The sway session also has xrandr, XWayland and kscreen-doctor with Qt's Wayland plugin. xrandr
 # only reaches XWayland and must not take over: with wlr-randr failing, the app must refuse it and
@@ -277,6 +278,12 @@ wlr_scale() {
     WAYLAND_DISPLAY="$(wayland_display)" wlr-randr --json | python3 -c 'import json, sys; print(float(json.load(sys.stdin)[0]["scale"]))'
 }
 
+# The size of the current mode of the first output
+wlr_size() {
+    WAYLAND_DISPLAY="$(wayland_display)" wlr-randr --json \
+        | python3 -c 'import json, sys; print(*["%dx%d" % (mode["width"], mode["height"]) for mode in json.load(sys.stdin)[0]["modes"] if mode["current"]])'
+}
+
 kscreen_scale() {
     WAYLAND_DISPLAY="$(wayland_display)" QT_QPA_PLATFORM=wayland kscreen-doctor -j 2> /dev/null \
         | python3 -c 'import json, sys; print(float(json.load(sys.stdin)["outputs"][0]["scale"]))'
@@ -349,8 +356,19 @@ check_exported_display_ignored() {
     [[ "$listing" == "session: $(expected_backend)"* ]] || fail "with DISPLAY=:0, --list gave: $listing"
 }
 
+# wlroots lists only the modes an output offers, one on a headless output: --size gives it a custom
+# one, with no virtual monitor and no password
+check_custom_size() {
+    output="$(app --size 1600x900 --temp 2>&1)" || fail "--size 1600x900 failed: $output"
+
+    [[ "$output" == "Adding 1600x900 to "* ]] || fail "--size 1600x900 gave: $output"
+    size="$(wlr_size)" || fail "the compositor's tool did not give the size"
+    [[ "$size" == 1600x900 ]] || fail "--size 1600x900 left the size at $size"
+}
+
 check_sway() {
     check_scale wlr_scale
+    check_custom_size
     check_xrandr_refused
     check_exported_display_ignored
 }

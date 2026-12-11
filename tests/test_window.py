@@ -111,7 +111,7 @@ class WindowTestCase(unittest.TestCase):
         )
         self.command_line = "HDMI-A-1"
         self.output = "HDMI-A-1"
-        self.virtual_machine = False
+        self.virtual_output = None
         self.installed = self.temporary / "installed.bin"
         patches = [
             mock.patch.object(edid, "INSTALLED", self.installed),
@@ -121,7 +121,7 @@ class WindowTestCase(unittest.TestCase):
             mock.patch.object(edid_setup, "target_output", side_effect=lambda: self.output),
             # Not the outputs of the machine that runs the tests
             mock.patch.object(edid_setup, "current_timings", return_value=[]),
-            mock.patch.object(edid_setup, "virtual_machine", side_effect=lambda *_arguments: self.virtual_machine),
+            mock.patch.object(edid_setup, "virtual_output", side_effect=lambda *_arguments: self.virtual_output),
             mock.patch("tempfile.mkdtemp", side_effect=self.make_temporary_folder),
         ]
         for patcher in patches:
@@ -1213,13 +1213,58 @@ class SizeTest(WindowTestCase):
         self.assertEqual(fake_gi.Subprocess.created, [])
         self.assertTrue(window.size_entry.sensitive)
 
-    def test_new_size_in_a_virtual_machine_says_how_to_change_its_size(self):
+    def virtual_machine(self):
+        """A virtual machine whose display tool adds no mode, without the virtual monitor at this boot."""
         self.command_line = None
-        self.virtual_machine = True
-        window = self.window()
-        self.type_size(window, "2880x1800")
+        self.virtual_output = "Virtual-1"
+        self.backend = Backend({"Virtual-1": [mode("1280x800@74.99", 1280, 800, 74.99, current=True)]})
 
-        self.assertEqual(reports()[-1], edid_setup.VIRTUAL_MACHINE)
+    def test_new_size_in_a_virtual_machine_comes_at_boot(self):
+        self.virtual_machine()
+        window = self.window()
+        self.type_size(window, "2560x1440")
+
+        (process,) = fake_gi.Subprocess.created
+        timing = edid.parse_mode("2560x1440")
+        self.assertEqual(process.command[:3], ["pkexec", "bash", str(edid_setup.INSTALL_SCRIPT)])
+        self.assertEqual(process.command[-2:], ["Virtual-1", edid_setup.boot_mode(timing)])
+        self.assertEqual(Path(process.command[-3]).read_bytes(), edid.generate(["2560x1440", *edid.DEFAULT_MODES])[1])
+        self.assertFalse(window.size_entry.sensitive)
+
+        process.finish(status=0, output="Done\n")
+        (dialog,) = questions()
+        self.assertEqual(dialog.constructor_properties, {"heading": "EDID installed", "body": "Restart for it to take effect. Restart now?"})
+        self.assertEqual(self.backend.applied, [])
+        self.assertTrue(window.size_entry.sensitive)
+
+    def test_new_size_in_a_virtual_machine_that_fails_names_the_command(self):
+        self.virtual_machine()
+        window = self.window()
+        self.type_size(window, "2560x1440")
+        fake_gi.Subprocess.created[0].finish(status=127, output=PKEXEC_NO_AGENT)
+
+        self.assertEqual(reports(), [window_module.NO_AUTHENTICATION_AGENT.format(command="virtual-monitor --size 2560x1440")])
+        self.assertEqual(questions(), [])
+
+    def test_new_size_in_a_virtual_machine_whose_edid_cannot_be_written(self):
+        self.virtual_machine()
+        window = self.window()
+        with mock.patch("pathlib.Path.write_bytes", side_effect=OSError(30, "Read-only file system")):
+            self.type_size(window, "2560x1440")
+
+        self.assertEqual(reports(), ["Cannot write the EDID file, so nothing changed: [Errno 30] Read-only file system"])
+        self.assertEqual(fake_gi.Subprocess.created, [])
+        self.assertTrue(window.size_entry.sensitive)
+
+    def test_new_size_in_a_virtual_machine_with_the_virtual_monitor_is_added_through_xrandr(self):
+        """Its driver takes no new EDID while it runs, even with the virtual monitor installed at boot."""
+        self.adding_backend()
+        self.command_line = "HDMI-A-1"
+        self.virtual_output = "Virtual-1"
+        window = self.window()
+        self.type_size(window, "3440x1200")
+
+        self.assertEqual(self.backend.applied, [("HDMI-1", "3440x1200@59.97")])
         self.assertEqual(fake_gi.Subprocess.created, [])
 
     def adding_backend(self, lists_added=True, error=None):
@@ -1671,15 +1716,14 @@ class InstallTest(WindowTestCase):
         self.assertEqual(reports()[-1], window_module.NO_EXTERNAL_OUTPUT)
         self.assertEqual(fake_gi.Subprocess.created, [])
 
-    def test_in_a_virtual_machine_says_how_to_change_its_size(self):
-        self.output = None
-        self.virtual_machine = True
+    def test_installs_on_a_virtual_machines_output_with_the_first_mode_at_boot(self):
+        self.output = "Virtual-1"
         window = self.window()
-        with mock.patch.object(edid_setup, "external_outputs", return_value=[]):
-            self.click_install(window)
+        self.click_install(window, "2560x1440 1920x1080")
+        (process,) = fake_gi.Subprocess.created
 
-        self.assertEqual(reports()[-1], edid_setup.VIRTUAL_MACHINE)
-        self.assertEqual(fake_gi.Subprocess.created, [])
+        self.assertEqual(process.command[-2:], ["Virtual-1", edid_setup.boot_mode(edid.parse_mode("2560x1440"))])
+        self.assertEqual(Path(process.command[-3]).read_bytes(), edid.generate(["2560x1440", "1920x1080"])[1])
 
     def test_install_row_names_the_output(self):
         self.assertEqual(window_module.install_subtitle("DP-1"), "On DP-1. Asks for the administrator password.")

@@ -44,8 +44,9 @@ with the resolutions you choose.
 - A free HDMI or DisplayPort output, and sudo (or doas) once, for the setup.
 - On NVIDIA, the open kernel modules with `nvidia-drm.modeset=1`.
 
-A virtual machine already has a display with no monitor, whose sizes come from the hypervisor:
-install the app and skip step 3.
+A virtual machine already has a display with no monitor. To give it a size the hypervisor does not
+offer, install the app and use `--size` (or the **Other size** row): on X11 and on wlroots compositors
+(sway, Hyprland) the size comes at once; elsewhere it is installed and comes after a reboot.
 
 ## Getting started
 
@@ -142,8 +143,8 @@ A size the output does not list gets a new EDID: the output goes off for two sec
 back with it, and it stays at every boot. The sizes asked for before stay in the EDID too, up to
 nine modes, so going back to one needs no password. This needs a driver that lets the kernel's EDID
 be replaced (not NVIDIA's own modules) and no kernel lockdown, which Secure Boot turns on in some
-distributions. Otherwise, add the size to `--modes` and reboot. On X11 with no virtual monitor
-installed, as in a virtual machine, xrandr adds the size instead, with no password. The header of
+distributions. Otherwise, add the size to `--modes` and reboot. With no virtual monitor installed,
+xrandr (X11) and wlr-randr (sway, Hyprland) add the size instead, with no password. The header of
 [scripts/set-edid.sh](scripts/set-edid.sh) says how to go back to the installed EDID.
 
 </details>

@@ -9,10 +9,11 @@ now, so a size asked for before stays and needs no password again, and the deskt
 once the output comes back.
 
 The output is the one the current boot already uses for the EDID, or else a free external output
-(nothing plugged in), HDMI first, then DisplayPort and DVI. Built-in panels (eDP, LVDS, DSI) and
-virtual connectors never get it. Outputs come from /sys/class/drm, as cardN-NAME folders. A
-virtual machine's video (an output of the Virtual kind) takes its sizes from the hypervisor and
-needs no virtual monitor; VIRTUAL_MACHINE says how to change them.
+(nothing plugged in), HDMI first, then DisplayPort and DVI, or else a virtual machine's (the
+Virtual kind: virtio-gpu, QXL, Bochs). Built-in panels (eDP, LVDS, DSI) never get it. Outputs come
+from /sys/class/drm, as cardN-NAME folders. A virtual machine's driver reads an EDID only at boot,
+and none at all when the hypervisor passes it none, so a Virtual output also gets its first size
+through the kernel's video= parameter, and a new size there comes at the next boot.
 """
 
 import atexit
@@ -31,14 +32,6 @@ SET_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "set-edid.sh"
 NOT_INSTALLED = (
     "The virtual monitor is not installed at this boot, so no output takes a new EDID. Install it "
     "first and reboot: virtual-monitor --install-edid"
-)
-# A virtual machine's video output has no EDID to replace: virtio-gpu, QXL and VMware's take their
-# sizes from the hypervisor
-VIRTUAL_MACHINE = (
-    "This is a virtual machine: its video output takes its sizes from the hypervisor, not from an EDID, "
-    "so it needs no virtual monitor. Resize the viewer's window (with the guest tools, such as "
-    "spice-vdagent or open-vm-tools, the screen follows it) or set the size in the virtual machine's "
-    "video settings. On X11, virtual-monitor --size WIDTHxHEIGHT adds any size through xrandr."
 )
 # When the output switched is not the virtual monitor's, which takes the new EDID
 NOT_VIRTUAL_OUTPUT = (
@@ -101,9 +94,11 @@ def external_outputs(drm=DRM):
     return [(name, status) for name, status in outputs(drm) if kind(name) not in BUILT_IN]
 
 
-def virtual_machine(drm=DRM):
-    """Whether the video is a virtual machine's: virtio-gpu, QXL and VMware's name their output Virtual-N."""
-    return any(kind(name) == "Virtual" for name, _status in outputs(drm))
+def virtual_output(drm=DRM):
+    """The video output of a virtual machine, which virtio-gpu, QXL, Bochs and VMware name Virtual-N
+    (the first one by name when it has several); None on other machines."""
+    names = [name for name, _status in outputs(drm) if kind(name) == "Virtual"]
+    return min(names, default=None)
 
 
 def read_edid(folder):
@@ -144,8 +139,9 @@ def free_output(drm=DRM):
 
 
 def target_output(drm=DRM):
-    """The output that gets the virtual monitor: the one this boot already uses, else a free one."""
-    return displays.command_line_connector() or free_output(drm)
+    """The output that gets the virtual monitor: the one this boot already uses, else a free one, else
+    a virtual machine's."""
+    return displays.command_line_connector() or free_output(drm) or virtual_output(drm)
 
 
 def write_edid(modes):
@@ -179,9 +175,21 @@ def remove_edids():
 atexit.register(remove_edids)
 
 
+def boot_mode(timing):
+    """The MODE of install-edid.sh for timing (an edid.Timing): the video= parameter takes whole hertz."""
+    return f"{timing.width}x{timing.height}@{round(timing.refresh)}"
+
+
 def install_command(edid_path, connector, elevate):
-    """The command that installs edid_path on connector, run through elevate (sudo, pkexec or nothing)."""
-    return [*elevate, "bash", str(INSTALL_SCRIPT), str(edid_path), connector]
+    """The command that installs edid_path on connector, run through elevate (sudo, pkexec or nothing).
+    A Virtual output also gets the first mode of the EDID as the MODE of install-edid.sh: its driver
+    reads no EDID when the hypervisor passes it none."""
+    command = [*elevate, "bash", str(INSTALL_SCRIPT), str(edid_path), connector]
+    if kind(connector) != "Virtual":
+        return command
+
+    first = edid.read_timings(Path(edid_path).read_bytes())[0]
+    return [*command, boot_mode(first)]
 
 
 def same_size(first, second):
@@ -278,23 +286,14 @@ def set_command(edid_path, connector, elevate):
     return [*elevate, "bash", str(SET_SCRIPT), str(edid_path), connector]
 
 
-def not_installed_text(drm=DRM):
-    """Why no new EDID can come with no virtual monitor at this boot: a virtual machine needs none."""
-    if virtual_machine(drm):
-        return VIRTUAL_MACHINE
-
-    return NOT_INSTALLED
-
-
 def size_refusal(backend, connector, size):
     """Why a new EDID cannot give connector, which does not list size, that size: NOT_INSTALLED when
-    the virtual monitor is not installed at this boot (VIRTUAL_MACHINE in a virtual machine,
-    not_installed_text), NOT_VIRTUAL_OUTPUT when connector is not its
+    the virtual monitor is not installed at this boot, NOT_VIRTUAL_OUTPUT when connector is not its
     output; "" when it can. The EDID goes to the virtual monitor's output, and pick_connector takes
     another one when the desktop does not list it: wlr-randr, KScreen and cosmic-randr leave out an
     output that is off, and waiting on another would end with no new mode."""
     if displays.command_line_connector() is None:
-        return not_installed_text()
+        return NOT_INSTALLED
 
     if connector in displays.virtual_connectors(backend):
         return ""
@@ -308,3 +307,18 @@ def size_command(timing, elevate):
     connector = displays.command_line_connector()
     timings = custom_timings(timing, current_timings(connector))
     return set_command(save_edid(edid.build_edid(timings, edid.DEFAULT_VICS)), connector, elevate)
+
+
+def at_boot(backend):
+    """Whether a new size comes only at the next boot: in a virtual machine, whose driver does not read
+    a new EDID while it runs, unless the display tool adds modes (Backend.adds_modes)."""
+    return not backend.adds_modes and virtual_output() is not None
+
+
+def boot_size_command(timing, elevate):
+    """The command that installs, through elevate, the virtual monitor on the virtual machine's output
+    with the size of timing first, which video= also gives it, and the modes its EDID has now
+    (custom_timings): the desktop lists the size after the next boot."""
+    connector = virtual_output()
+    timings = custom_timings(timing, current_timings(connector))
+    return install_command(save_edid(edid.build_edid(timings, edid.DEFAULT_VICS)), connector, elevate)

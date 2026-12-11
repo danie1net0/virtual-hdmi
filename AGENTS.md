@@ -31,17 +31,21 @@ modules) are notes, not defaults.
   debugfs and turns the output off and on, so the desktop lists a new size with no reboot, and
   fails, keeping nothing, when the output's EDID in `/sys/class/drm` is not the new one (a driver
   that ignores the override, as a virtual machine's); a systemd service sets it again at every boot.
+  `install-edid.sh` takes a third argument, MODE (`WIDTHxHEIGHT@RATE`), that makes its `video=` word
+  `video=OUTPUT:MODEe`: the kernel adds that mode even where the driver reads no EDID.
 - `edid/virtual-monitor.bin`: the default EDID, equal to `edid.generate(DEFAULT_MODES)`; its clocks
   (`SAFE_CLOCKS_MHZ`) are standard ones every GPU generates, the RK3566 PLL included.
 - `virtual_monitor/edid_setup.py`: picks the output for the EDID (the one at boot, else a free
-  external one from `/sys/class/drm`, HDMI first) and builds the `install-edid.sh` command that
-  `--install-edid` (sudo or doas) and the window (pkexec) run; for `--size` and the Other size row, the
+  external one from `/sys/class/drm`, HDMI first, else a virtual machine's, of the Virtual kind) and
+  builds the `install-edid.sh` command that `--install-edid` (sudo or doas) and the window (pkexec)
+  run, with the EDID's first mode as MODE on a Virtual output; for `--size` and the Other size row, the
   EDID with the size first and the modes the output has now after it (read from its EDID in
   `/sys/class/drm`, up to the 9 an EDID holds), so a size asked for before needs no password again,
   and the `set-edid.sh` command; where no new EDID can give the size (no virtual monitor at this
-  boot), a backend that `adds_modes` (xrandr) adds it with `add_mode`, and `--restore` adds it again
-  at login. A virtual machine (an output of the Virtual kind) gets `VIRTUAL_MACHINE`, which says how
-  to change its size, instead of the advice to install the virtual monitor.
+  boot), a backend that `adds_modes` (xrandr, and wlr-randr with a custom mode) adds it with
+  `add_mode`, and `--restore` adds it again at login. A virtual machine's driver reads no new EDID
+  while it runs, so there (`at_boot`) a backend that adds modes adds it, and with any other the size
+  is installed for the next boot (`boot_size_command`).
 - `assets/`: app icon, README banners and screenshot, GitHub social preview (SVG source and the
   1280×640 PNG uploaded in Settings) and the GitLab project avatar.
 - `install.sh`: per-user install of app, icon, launcher and the `~/.local/bin/virtual-monitor`
@@ -111,7 +115,8 @@ Debian 13 container: `x11` (Xorg with the dummy driver), `gnome` (Mutter nested 
 (KWin's virtual output) and `sway` (headless, with xrandr, XWayland and kscreen-doctor installed:
 xrandr must be refused, an exported `DISPLAY=:0` must not hide the Wayland session, and
 kscreen-doctor is not tried with no KWin running). It checks a switch through the compositor's own tool and `--next` through `--list` on
-x11 and gnome, the scale through the compositor's tool on gnome, kde and sway, and on gnome that
+x11 and gnome, the scale through the compositor's tool on gnome, kde and sway, `--size` through a
+custom mode on sway, and on gnome that
 `--scale 1.75` takes Mutter's whole scale 2 and says so (KWin's and
 sway's outputs have one mode each); CI runs every session in the `compositors` job. Run it after
 changing a backend in `displays.py`; the header has the `docker run` line. COSMIC and the output off and on of

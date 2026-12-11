@@ -109,15 +109,19 @@
 # there, with the lines to add by hand.
 #
 # Usage (from the project folder):
-#   sudo bash scripts/install-edid.sh [EDID] [OUTPUT]
+#   sudo bash scripts/install-edid.sh [EDID] [OUTPUT] [MODE]
 #     EDID defaults to edid/virtual-monitor.bin (3440x1440, 2560x1080, 3008x1260 and 2360x1640, on
 #     clocks every GPU generates); OUTPUT defaults to $CONNECTOR, then HDMI-A-1. The outputs are
-#     the names after "cardN-" in /sys/class/drm.
+#     the names after "cardN-" in /sys/class/drm. MODE (WIDTHxHEIGHT@RATE, whole numbers) makes the
+#     video= word video=OUTPUT:MODEe, so the output lists that size even when its driver reads no
+#     EDID, as a virtual machine's when the hypervisor passes none (the app gives one for a Virtual
+#     output).
 #
 # ROOT=/folder writes the files under /folder instead of / (used by the tests).
 #
 # To undo, take the parameters out again, or copy back the *.before-edid file it kept, then apply it
-# and reboot. The parameters are drm.edid_firmware=... and video=OUTPUT:e; a drm.edid_firmware= that
+# and reboot. The parameters are drm.edid_firmware=... and video=OUTPUT:e (video=OUTPUT:MODEe with a
+# MODE, which takes the place of video=OUTPUT:e below); a drm.edid_firmware= that
 # also lists other entries keeps them (drm.edid_firmware=OUTPUT:edid/...,DP-2:edid/a.bin becomes
 # drm.edid_firmware=DP-2:edid/a.bin):
 #   GRUB:       Debian, Ubuntu: sudo rm /etc/default/grub.d/99-virtual-monitor.cfg && sudo update-grub
@@ -192,8 +196,12 @@ EDID_TARGET="$ROOT/lib/firmware/$EDID_RELATIVE"
 OLD_EDID="$ROOT/usr/lib/firmware/$EDID_RELATIVE"
 CONNECTOR="${2:-${CONNECTOR:-HDMI-A-1}}"
 [[ "$CONNECTOR" =~ ^[A-Za-z]+(-[A-Za-z]+)?-[0-9]+$ ]] || { echo "Invalid CONNECTOR: $CONNECTOR (like HDMI-A-1 or DP-1)" >&2; exit 1; }
+# A size the output also gets with no EDID: a virtual machine's video (virtio-gpu, QXL, Bochs) reads
+# no EDID when the hypervisor passes it none, and the kernel adds the mode of video=OUTPUT:MODE
+MODE="${3:-}"
+[[ -z "$MODE" || "$MODE" =~ ^[0-9]+x[0-9]+@[0-9]+$ ]] || { echo "Invalid MODE: $MODE (like 2560x1440@60)" >&2; exit 1; }
 FIRMWARE_PARAMETER="drm.edid_firmware=${CONNECTOR}:${EDID_RELATIVE}"
-VIDEO_PARAMETER="video=${CONNECTOR}:e"
+VIDEO_PARAMETER="video=${CONNECTOR}:${MODE}e"
 PARAMETERS="$FIRMWARE_PARAMETER $VIDEO_PARAMETER"
 # A drm.edid_firmware= word whose entries start with ours, or with entries of a longer name of
 # this output before ours (see firmware_value), between blanks or line breaks (an extended regular
@@ -260,7 +268,8 @@ replace_file() (
     [[ ! -e "$file.absent-before-edid" ]] || printf '%s\n' "$2" > "$file.absent-before-edid"
 )
 
-# awk functions for kernel arguments (output is this output, edid our EDID, video "video=OUTPUT:").
+# awk functions for kernel arguments (output is this output, edid our EDID, video "video=OUTPUT:",
+# mode the MODE).
 # An entry ([OUTPUT:]FILE) of drm.edid_firmware= is ours when its file is our EDID (or the
 # edid/ultrawide.bin of the first versions) or its output is this one; the others are a user's own.
 ARGUMENT_FUNCTIONS='
@@ -338,7 +347,7 @@ ARGUMENT_FUNCTIONS='
     }
 
     # The parameters, with the entries OTHERS in our drm.edid_firmware=
-    function parameters(others) { return "drm.edid_firmware=" firmware_value(others) " " video "e" }
+    function parameters(others) { return "drm.edid_firmware=" firmware_value(others) " " video mode "e" }
 
     # TEXT, a line of words, with WORD at the end (an empty WORD adds nothing)
     function spaced(text, word) {
@@ -385,7 +394,7 @@ ARGUMENT_FUNCTIONS='
 '
 
 # The awk variables of ARGUMENT_FUNCTIONS
-ARGUMENT_VARIABLES=(-v "output=$CONNECTOR" -v "edid=$EDID_RELATIVE" -v "video=video=${CONNECTOR}:")
+ARGUMENT_VARIABLES=(-v "output=$CONNECTOR" -v "edid=$EDID_RELATIVE" -v "video=video=${CONNECTOR}:" -v "mode=$MODE")
 
 # Rewrites the kernel arguments after PREFIX, an awk regular expression, on the lines of FILE that
 # match it (FILE PREFIX MISSING [all|first [ADDED]]): drops the parameters of an earlier run and
