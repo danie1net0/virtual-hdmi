@@ -1220,7 +1220,11 @@ class SizeTest(WindowTestCase):
         self.backend = Backend({"Virtual-1": [mode("1280x800@74.99", 1280, 800, 74.99, current=True)]})
 
     def test_new_size_in_a_virtual_machine_comes_at_boot(self):
+        """Restart is offered with systemctl, which the CI containers lack."""
         self.virtual_machine()
+        patcher = mock.patch.object(window_module.shutil, "which", return_value="/usr/bin/systemctl")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         window = self.window()
         self.type_size(window, "2560x1440")
 

@@ -1087,9 +1087,10 @@ uses_uboot_menu() {
 }
 
 # The U_BOOT_PARAMETERS that u-boot-update reads: /etc/default/u-boot, then the conf.d fragments
+# (-e skips a pattern that matched no file; sh only warns on a folder)
 uboot_parameters() (
     script='U_BOOT_PARAMETERS=""
-for file in "$@"; do [ -f "$file" ] && . "$file"; done
+for file in "$@"; do [ -e "$file" ] && . "$file"; done
 printf "%s" "$U_BOOT_PARAMETERS" >&3'
     sh -c "$script" sh "$UBOOT_DEFAULTS" "$ROOT"/usr/share/u-boot-menu/conf.d/*.conf "$ROOT"/etc/u-boot-menu/conf.d/*.conf 3>&1 >/dev/null
 )
