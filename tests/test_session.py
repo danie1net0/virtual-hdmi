@@ -16,7 +16,8 @@ def cookie_entry(number, address=b"tjpr"):
 
 
 class SessionTestCase(unittest.TestCase):
-    """A fake /run/user/1000, /tmp/.X11-unix and home, with real Unix sockets (under /tmp: short paths)."""
+    """A fake /run/user/1000, /tmp/.X11-unix, /proc and home, with real Unix sockets (under /tmp: short
+    paths). The processes in the fake /proc are the test user's: tests that need uid 1000 patch owner."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir="/tmp")
@@ -26,7 +27,8 @@ class SessionTestCase(unittest.TestCase):
         self.runtime = self.runtime_root / "1000"
         self.x11 = self.base / "x11"
         self.home = self.base / "home"
-        for path in (self.runtime, self.x11, self.home):
+        self.processes = self.base / "proc"
+        for path in (self.runtime, self.x11, self.home, self.processes):
             path.mkdir(parents=True)
 
     def make_socket(self, path):
@@ -43,8 +45,15 @@ class SessionTestCase(unittest.TestCase):
         server.close()
         return path
 
+    def make_process(self, pid, **environment):
+        """A process in the fake /proc, started with environment."""
+        folder = self.processes / str(pid)
+        folder.mkdir()
+        (folder / "environ").write_bytes(b"".join(f"{name}={value}".encode() + b"\0" for name, value in environment.items()))
+        return folder
+
     def missing(self, environment=None):
-        return session.missing_variables(environment or {}, 1000, self.home, self.runtime_root, self.x11)
+        return session.missing_variables(environment or {}, 1000, self.home, self.runtime_root, self.x11, self.processes)
 
 
 class MissingVariablesTest(SessionTestCase):
@@ -169,6 +178,62 @@ class MissingVariablesTest(SessionTestCase):
             with self.subTest(display=display):
                 self.assertEqual(self.missing({"DISPLAY": display})["XAUTHORITY"], str(cookie))
 
+    def test_the_display_the_user_processes_use_comes_before_a_stale_cookie(self):
+        """A VDI desktop: its server runs as the user on :99 with the cookie in a file of its own, while
+        ~/.Xauthority keeps a cookie of a session that ended on :0, now the login screen's."""
+        self.make_socket(self.x11 / "X0")
+        self.make_socket(self.x11 / "X99")
+        (self.home / ".Xauthority").write_bytes(cookie_entry(b"0"))
+        vdi_cookie = self.base / "xorg.auth"
+        vdi_cookie.write_bytes(cookie_entry(b"99"))
+        self.make_process(2734283, DISPLAY=":99", XAUTHORITY=str(vdi_cookie), XDG_SESSION_TYPE="x11")
+        self.make_process(2734743, DISPLAY=":99.0", XAUTHORITY=str(vdi_cookie))
+        owners = {"X0": 0, "X99": 1000}
+        with mock.patch.object(session, "owner", side_effect=lambda path: owners.get(path.name, 1000)):
+            missing = self.missing()
+
+        self.assertEqual((missing["DISPLAY"], missing["XAUTHORITY"]), (":99", str(vdi_cookie)))
+
+    def test_among_displays_the_user_processes_use_the_one_with_a_cookie_comes_first(self):
+        """LightDM's desktop on :0 and an Xvfb the user started on :98, with its cookie elsewhere."""
+        self.make_socket(self.x11 / "X0")
+        self.make_socket(self.x11 / "X98")
+        (self.home / ".Xauthority").write_bytes(cookie_entry(b"0"))
+        self.make_process(10, DISPLAY=":98")
+        self.make_process(20, DISPLAY=":0", XAUTHORITY=str(self.home / ".Xauthority"))
+        owners = {"X0": 0, "X98": 1000}
+        with mock.patch.object(session, "owner", side_effect=lambda path: owners.get(path.name, 1000)):
+            self.assertEqual(self.missing()["DISPLAY"], ":0")
+
+    def test_processes_of_other_users_do_not_count(self):
+        self.make_socket(self.x11 / "X0")
+        self.make_socket(self.x11 / "X5")
+        self.make_process(10, DISPLAY=":5")
+        owners = {"X0": 1000, "X5": 1000, "10": 120}
+        with mock.patch.object(session, "owner", side_effect=lambda path: owners[path.name]):
+            self.assertEqual(self.missing()["DISPLAY"], ":0")
+
+    def test_xauthority_is_the_one_most_processes_on_the_display_use(self):
+        self.make_socket(self.x11 / "X0")
+        common, rare = self.base / "common", self.base / "rare"
+        common.write_text("cookie")
+        rare.write_text("cookie")
+        self.make_process(1, DISPLAY=":0", XAUTHORITY=str(rare))
+        self.make_process(2, DISPLAY=":0", XAUTHORITY=str(common))
+        self.make_process(3, DISPLAY=":0.0", XAUTHORITY=str(common))
+        self.make_process(4, DISPLAY=":1", XAUTHORITY=str(rare))
+        self.make_process(5, DISPLAY=":1", XAUTHORITY=str(rare))
+        with mock.patch.object(session, "owner", return_value=1000):
+            self.assertEqual(self.missing({"DISPLAY": ":0"})["XAUTHORITY"], str(common))
+
+    def test_a_process_cookie_that_is_gone_falls_back_to_the_cookie_files(self):
+        (self.home / ".Xauthority").write_bytes(cookie_entry(b"0"))
+        self.make_process(1, DISPLAY=":0", XAUTHORITY=str(self.base / "gone"))
+        self.make_process(2, DISPLAY=":0", XAUTHORITY=str(self.base / "gone"))
+        self.make_process(3, DISPLAY=":0")
+        with mock.patch.object(session, "owner", return_value=1000):
+            self.assertEqual(self.missing({"DISPLAY": ":0"})["XAUTHORITY"], str(self.home / ".Xauthority"))
+
     def test_owner_of_a_missing_path(self):
         self.assertIsNone(session.owner(self.base / "gone"))
         self.assertEqual(session.owner(self.base), os.getuid())
@@ -242,7 +307,7 @@ class MissingVariablesTest(SessionTestCase):
         """Without logind (Void, Alpine, Devuan) there may be no /run/user/<uid>."""
         self.make_socket(self.x11 / "X0")
         (self.home / ".Xauthority").write_text("cookie")
-        missing = session.missing_variables({}, 2000, self.home, self.runtime_root, self.x11)
+        missing = session.missing_variables({}, 2000, self.home, self.runtime_root, self.x11, self.processes)
         self.assertEqual(missing, {"DISPLAY": ":0", "XAUTHORITY": str(self.home / ".Xauthority")})
 
     def test_set_runtime_folder_is_used(self):
@@ -254,7 +319,7 @@ class MissingVariablesTest(SessionTestCase):
 
     def test_unreadable_folders_find_nothing(self):
         missing = session.missing_variables(
-            {"XDG_RUNTIME_DIR": str(self.base / "gone")}, 1000, self.home, self.runtime_root, self.base / "none"
+            {"XDG_RUNTIME_DIR": str(self.base / "gone")}, 1000, self.home, self.runtime_root, self.base / "none", self.base / "none"
         )
         self.assertEqual(missing, {})
 
@@ -276,12 +341,46 @@ class HelpersTest(unittest.TestCase):
     def test_a_missing_path_accepts_no_connection(self):
         self.assertIs(session.accepts_connection(Path("/nonexistent/socket")), False)
 
+    def test_process_environment(self):
+        with tempfile.TemporaryDirectory() as folder:
+            process = Path(folder)
+            (process / "environ").write_bytes(b"DISPLAY=:0\0EQUATION=a=b\0EMPTY=\0\xff=bad\0")
+            self.assertEqual(
+                session.process_environment(process), {"DISPLAY": ":0", "EQUATION": "a=b", "EMPTY": "", "\ufffd": "bad"}
+            )
+
+        self.assertEqual(session.process_environment(Path("/nonexistent/1")), {})
+
+    def test_session_displays(self):
+        with tempfile.TemporaryDirectory() as folder:
+            processes = Path(folder)
+            environments = {
+                "1": b"DISPLAY=:0\0XAUTHORITY=/a\0",
+                "2": b"DISPLAY=:0.0\0",
+                "3": b"DISPLAY=localhost:10.0\0",
+                "4": b"HOME=/home/user\0",
+                "self": b"DISPLAY=:7\0",
+            }
+            for name, environment in environments.items():
+                (processes / name).mkdir()
+                (processes / name / "environ").write_bytes(environment)
+
+            self.assertEqual(session.session_displays(processes, os.getuid()), {"0": {"/a": 1, None: 1}})
+            self.assertEqual(session.session_displays(processes, os.getuid() + 1), {})
+
+        self.assertEqual(session.session_displays(Path("/nonexistent"), os.getuid()), {})
+
+    def test_display_number(self):
+        self.assertEqual(session.display_number(":0"), "0")
+        self.assertEqual(session.display_number(":12.1"), "12")
+
     def test_is_socket_of_a_missing_path(self):
         self.assertIs(session.is_socket(Path("/nonexistent/socket")), False)
 
     def test_default_locations(self):
         self.assertEqual(session.RUNTIME_ROOT, Path("/run/user"))
         self.assertEqual(session.X11_SOCKETS, Path("/tmp/.X11-unix"))
+        self.assertEqual(session.PROCESSES, Path("/proc"))
 
 
 class AttachTest(SessionTestCase):

@@ -6,12 +6,14 @@ shell opened over SSH or on a text console. Only fills what is missing, never ch
   DBUS_SESSION_BUS_ADDRESS  the session bus in it (GNOME is reached through DBus)
   WAYLAND_DISPLAY           the first wayland-N socket in it (KDE, wlroots compositors), unless
                             XDG_SESSION_TYPE says x11: there a socket is a nested compositor's
-  DISPLAY                   the X server socket in /tmp/.X11-unix (X11, or XWayland): the lowest one a
-                            cookie file below has a cookie for, those the user owns first; else the
+  DISPLAY                   the X server socket in /tmp/.X11-unix (X11, or XWayland): the lowest one the
+                            user's own processes use (their environment in /proc), then the lowest one
+                            a cookie file below has a cookie for, those the user owns first; else the
                             lowest one the user owns, else the lowest one (the login screen may hold :0)
-  XAUTHORITY                for a local display (:N, set or found), the first X cookie file with a
-                            cookie for it, else the first one: the one the display manager or the
-                            compositor wrote, else ~/.Xauthority
+  XAUTHORITY                for a local display (:N, set or found), the XAUTHORITY most of the user's
+                            processes on it use, when that file exists; else the first X cookie file
+                            with a cookie for it, else the first one: the one the display manager or
+                            the compositor wrote, else ~/.Xauthority
 
 A wayland-N socket counts only when it accepts a connection: a compositor that crashed leaves its
 socket behind, which would hide a live one with a higher number, and with it the Wayland tools
@@ -20,11 +22,14 @@ type of x11 (over SSH, even with DISPLAY=:0 exported, or in a desktop started wi
 tell an X11 desktop that runs a nested compositor from a Wayland desktop, so it takes the socket
 for the session's. The owner of an X socket does not tell the session's either: LightDM runs the
 desktop's server as root, while another program's server (an Xvfb for screenshots) runs as the user,
-with its cookie in a file of its own. The other sockets are only looked at, never connected to: systemd starts the service behind a socket
+with its cookie in a file of its own. A cookie may also be stale: ~/.Xauthority keeps the one of a
+session that ended, while a remote desktop (a VDI) runs the session's server with its cookie elsewhere;
+the processes of the session tell its display and cookie. The other sockets are only looked at, never connected to: systemd starts the service behind a socket
 it holds (and GNOME starts XWayland) on the first connection. It only finds sessions of the same
 user: the sockets of other users are not readable anyway.
 """
 
+import collections
 import contextlib
 import os
 import re
@@ -34,6 +39,7 @@ from pathlib import Path
 
 RUNTIME_ROOT = Path("/run/user")
 X11_SOCKETS = Path("/tmp/.X11-unix")
+PROCESSES = Path("/proc")
 # Where GDM, GNOME's XWayland, SDDM and startx-style logins leave the X cookie
 XAUTHORITY_PATTERNS = ("gdm/Xauthority", ".mutter-Xwaylandauth.*", "xauth_*")
 
@@ -152,21 +158,72 @@ def cookie_files(runtime, home):
     return [(str(candidate), read_cookie_displays(candidate)) for candidate in candidates if candidate.is_file()]
 
 
+def process_environment(folder):
+    """The environment a process started with, from /proc/<pid>/environ; empty when it cannot be read
+    (one that changed its group, as ssh-agent, or ended)."""
+    try:
+        data = (folder / "environ").read_bytes()
+    except OSError:
+        return {}
+
+    pairs = [entry.decode(errors="replace").partition("=") for entry in data.split(b"\0") if entry]
+    return {name: value for name, _sign, value in pairs}
+
+
+def user_processes(processes, uid):
+    """The /proc/<pid> folders of the processes uid runs."""
+    try:
+        entries = sorted(processes.iterdir())
+    except OSError:
+        return []
+
+    return [entry for entry in entries if entry.name.isdigit() and owner(entry) == uid]
+
+
+def display_number(display):
+    """N of a local display :N, or :N.S with a screen."""
+    return display[1:].partition(".")[0]
+
+
+def session_displays(processes, uid):
+    """The local displays (N of :N) the processes of uid use, each with how many of them use each
+    XAUTHORITY (None without one)."""
+    displays = {}
+    for folder in user_processes(processes, uid):
+        environment = process_environment(folder)
+        display = environment.get("DISPLAY")
+        if not str(display).startswith(":"):
+            continue
+
+        counts = displays.setdefault(display_number(display), collections.Counter())
+        counts[environment.get("XAUTHORITY")] += 1
+
+    return displays
+
+
+def process_cookie(used, display):
+    """The XAUTHORITY most of the processes on display use, of those whose file exists; or None."""
+    counts = used.get(display_number(display), collections.Counter())
+    files = [path for path, _count in counts.most_common() if path and Path(path).is_file()]
+    return next(iter(files), None)
+
+
 def has_cookie(displays, number):
     """True when displays (of cookie_displays) holds a cookie for display number (text)."""
     return b"" in displays or number.encode() in displays
 
 
-def x11_rank(number, path, cookies, uid):
-    """Puts first the X sockets a cookie file has a cookie for, then those uid owns."""
+def x11_rank(number, path, cookies, uid, used):
+    """Puts first the X sockets the user's processes use, then those a cookie file has a cookie for,
+    then those uid owns."""
     known = any(has_cookie(displays, str(number)) for _path, displays in cookies)
-    return not known, owner(path) != uid
+    return str(number) not in used, not known, owner(path) != uid
 
 
 def display_cookie(cookies, display):
     """The first cookie file with a cookie for display (:N, or :N.S with a screen), else the first
     one; None without any."""
-    number = display[1:].partition(".")[0]
+    number = display_number(display)
     matching = [path for path, displays in cookies if has_cookie(displays, number)]
     found = [path for path, _displays in cookies]
     return next(iter(matching + found), None)
@@ -191,39 +248,40 @@ def add_wayland_variable(found, environment, runtime):
     found["WAYLAND_DISPLAY"] = wayland
 
 
-def add_display_variable(found, environment, x11_sockets, uid, cookies):
+def add_display_variable(found, environment, x11_sockets, uid, cookies, used):
     if environment.get("DISPLAY"):
         return
 
-    x11_socket = lowest_socket(x11_sockets, "X", lambda number, path: x11_rank(number, path, cookies, uid))
+    x11_socket = lowest_socket(x11_sockets, "X", lambda number, path: x11_rank(number, path, cookies, uid, used))
     if x11_socket is None:
         return
 
     found["DISPLAY"] = f":{x11_socket[1:]}"
 
 
-def add_xauthority_variable(found, environment, cookies):
+def add_xauthority_variable(found, environment, cookies, used):
     """Also when DISPLAY=:0 comes exported over SSH. A forwarded display (localhost:10.0) keeps the
     cookie that ssh -X wrote, which X finds by itself."""
     display = found.get("DISPLAY") or environment.get("DISPLAY")
     if environment.get("XAUTHORITY") or not str(display).startswith(":"):
         return
 
-    cookie = display_cookie(cookies, display)
+    cookie = process_cookie(used, display) or display_cookie(cookies, display)
     if cookie is None:
         return
 
     found["XAUTHORITY"] = cookie
 
 
-def missing_variables(environment, uid, home, runtime_root=RUNTIME_ROOT, x11_sockets=X11_SOCKETS):
+def missing_variables(environment, uid, home, runtime_root=RUNTIME_ROOT, x11_sockets=X11_SOCKETS, processes=PROCESSES):
     """The session variables the environment lacks and this user's session provides."""
     found = {}
     runtime = runtime_folder(environment, uid, runtime_root)
     add_runtime_variables(found, environment, runtime)
     cookies = cookie_files(runtime, home)
-    add_display_variable(found, environment, x11_sockets, uid, cookies)
-    add_xauthority_variable(found, environment, cookies)
+    used = session_displays(processes, uid)
+    add_display_variable(found, environment, x11_sockets, uid, cookies, used)
+    add_xauthority_variable(found, environment, cookies, used)
     return found
 
 
