@@ -102,7 +102,7 @@ command also works over SSH while you are logged in.
 
 | | |
 |---|---|
-| **Desktops** | GNOME, KDE Plasma, COSMIC (Pop!_OS), sway, Hyprland, niri, X11 (XFCE, MATE, i3) |
+| **Desktops** | GNOME, KDE Plasma, Cinnamon, COSMIC (Pop!_OS), sway, Hyprland, niri, X11 (XFCE, MATE, i3) |
 | **Boot setups** | GRUB, systemd-boot, kernelstub (Pop!_OS), UKI, U-Boot `extlinux.conf`, Raspberry Pi, Armbian |
 | **Auto-login** | GDM, SDDM, LightDM, greetd |
 

@@ -1273,9 +1273,10 @@ class CommandBackendsTest(unittest.TestCase):
             ["319.75", "3440", "3488", "3520", "3600", "1440", "1443", "1453", "1481", "+hsync", "+vsync"],
         )
 
-    def test_only_xrandr_and_wlr_randr_add_modes(self):
+    def test_only_xrandr_wlr_randr_and_cinnamon_add_modes(self):
         self.assertTrue(displays.XrandrBackend.adds_modes)
         self.assertTrue(displays.WlrBackend.adds_modes)
+        self.assertTrue(displays.CinnamonBackend.adds_modes)
         self.assertFalse(displays.Backend.adds_modes)
         self.assertFalse(displays.KScreenBackend.adds_modes)
         self.assertFalse(displays.CosmicBackend.adds_modes)
@@ -1301,6 +1302,22 @@ class CommandBackendsTest(unittest.TestCase):
             [
                 mock.call(["xrandr", "--newmode", "3440x1440", *displays.xrandr_mode_line(timing)]),
                 mock.call(["xrandr", "--addmode", "Virtual-1", "3440x1440"]),
+            ],
+        )
+
+    def test_cinnamon_adds_a_mode_through_xrandr(self):
+        """Muffin runs on X11 and lists a mode xrandr adds."""
+        fake_gi.install()
+        fake_gi.DBusProxy.next = FakeProxy(state=(7, [], [], {}))
+        timing = edid.Timing(3440, 1440, 319750, 3600, 1481)
+        with mock.patch.object(displays, "run", return_value="") as run:
+            displays.CinnamonBackend().add_mode("DUMMY0", timing)
+
+        self.assertEqual(
+            run.call_args_list,
+            [
+                mock.call(["xrandr", "--newmode", "3440x1440", *displays.xrandr_mode_line(timing)]),
+                mock.call(["xrandr", "--addmode", "DUMMY0", "3440x1440"]),
             ],
         )
 
@@ -1458,6 +1475,23 @@ class MutterBackendTest(unittest.TestCase):
     def test_not_available_without_owner(self):
         self.proxy.owner = None
         self.assertEqual(displays.MutterBackend.requirement(), "GNOME Shell is not running")
+
+    def test_cinnamon_asks_muffin(self):
+        """Muffin has Mutter's DisplayConfig under the name of Cinnamon."""
+        self.assertEqual(displays.CinnamonBackend.requirement(), "")
+        self.assertEqual(tuple(fake_gi.DBusProxy.calls[-1][3:-1]), displays.MUFFIN)
+        self.assertEqual(
+            displays.MUFFIN, ("org.cinnamon.Muffin.DisplayConfig", "/org/cinnamon/Muffin/DisplayConfig", "org.cinnamon.Muffin.DisplayConfig")
+        )
+
+        backend = displays.CinnamonBackend()
+        self.assertIs(backend.proxy, self.proxy)
+        self.assertEqual(fake_gi.DBusProxy.calls[-1][1], "none")
+        self.assertEqual(tuple(fake_gi.DBusProxy.calls[-1][3:-1]), displays.MUFFIN)
+
+    def test_cinnamon_is_not_available_without_muffin(self):
+        self.proxy.owner = None
+        self.assertEqual(displays.CinnamonBackend.requirement(), "Cinnamon is not running")
 
     def test_not_available_when_dbus_fails(self):
         fake_gi.DBusProxy.next = RuntimeError("no bus")
@@ -1727,6 +1761,7 @@ class DetectTest(unittest.TestCase):
             displays.BACKENDS,
             (
                 displays.MutterBackend,
+                displays.CinnamonBackend,
                 displays.CosmicBackend,
                 displays.WlrBackend,
                 displays.KScreenBackend,
@@ -1906,7 +1941,7 @@ class BoundaryTest(unittest.TestCase):
     def test_backend_names(self):
         self.assertEqual(
             [backend_class.name for backend_class in displays.BACKENDS],
-            ["GNOME (Mutter)", "COSMIC (cosmic-randr)", "Wayland (wlr-randr)", "KDE Plasma (kscreen-doctor)", "X11 (xrandr)"],
+            ["GNOME (Mutter)", "Cinnamon (Muffin)", "COSMIC (cosmic-randr)", "Wayland (wlr-randr)", "KDE Plasma (kscreen-doctor)", "X11 (xrandr)"],
         )
 
 

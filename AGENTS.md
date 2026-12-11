@@ -12,7 +12,8 @@ modules) are notes, not defaults.
 - `virtual-monitor.py`: entry point. No arguments opens the window; `--list`, `--apply ID [--temp]`,
   `--next`, `--size WIDTHxHEIGHT`, `--restore`, `--scale N|auto`, `--install-edid [--output NAME] [--modes ...]`,
   `--auto-login [on|off]` and `--version` run in the terminal.
-- `virtual_monitor/`: `edid.py`, `displays.py` (Mutter, cosmic-randr, wlr-randr, KScreen, xrandr backends; `detect`
+- `virtual_monitor/`: `edid.py`, `displays.py` (Mutter, Muffin (Cinnamon, through Mutter's DisplayConfig under its own name, and xrandr to add a
+  mode), cosmic-randr, wlr-randr, KScreen, xrandr backends; `detect`
   takes the first that lists an output, `survey` also says why the ones before it failed; `apply` takes a
   `ModeChange` with the mode and desktop scale; a `Mode` lists the scales the desktop accepts where the
   backend says (Mutter, whole ones only without fractional scaling), and only those are offered or saved; `pick_connector` takes the output with the virtual monitor's EDID,

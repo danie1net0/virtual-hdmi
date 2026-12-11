@@ -2,6 +2,7 @@
 Lists and switches the video modes of the current graphical session, in any environment:
 
   GNOME (Mutter)                       DBus org.gnome.Mutter.DisplayConfig
+  Cinnamon (Muffin)                    DBus org.cinnamon.Muffin.DisplayConfig
   COSMIC (Pop!_OS)                     cosmic-randr
   wlroots (sway, labwc, Hyprland...)   wlr-randr
   KDE Plasma                           kscreen-doctor
@@ -21,7 +22,8 @@ Needs no GTK: GNOME uses only Gio, loaded when the backend is tested.
 Applying a mode also sets the desktop scale (ModeChange) and keeps the output's rotation; on Mutter every
 monitor also keeps its color mode (HDR), underscanning and RGB range. The default scale is
 1.5 on dense tablet-like modes (the iPad Air 11" 2360x1640) and 1 on the others. XFCE scales
-through its window scaling factor and Xft/DPI; other X11 desktops keep their own. Mutter lists the scales each mode supports
+through its window scaling factor and Xft/DPI, Cinnamon through Muffin, Mutter's fork with the same
+DisplayConfig; other X11 desktops keep their own. Mutter lists the scales each mode supports
 (Mode.scales), only whole ones without fractional scaling, and takes the closest of them. On X11
 (global-scale-required) every monitor takes the one scale, so a mode lists only the scales the
 current modes of the other monitors support too.
@@ -44,6 +46,7 @@ KERNEL_COMMAND_LINE = Path("/proc/cmdline")
 # The EDID install-edid.sh installs, and the one of the first versions
 EDID_FILES = ("edid/virtual-monitor.bin", "edid/ultrawide.bin")
 MUTTER = ("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig", "org.gnome.Mutter.DisplayConfig")
+MUFFIN = ("org.cinnamon.Muffin.DisplayConfig", "/org/cinnamon/Muffin/DisplayConfig", "org.cinnamon.Muffin.DisplayConfig")
 # The temporary method of ApplyMonitorsConfig. The persistent one (2) makes GNOME Shell ask to keep
 # the change and go back after 20 seconds without an answer, as over SSH with nobody at the screen
 MUTTER_TEMPORARY = 1
@@ -884,6 +887,17 @@ def xrandr_mode_line(timing):
     return [*(f"{number:g}" for number in numbers), "+hsync", "+vsync"]
 
 
+def xrandr_add_mode(connector, timing):
+    """Gives connector a mode of timing (an edid.Timing), named WIDTHxHEIGHT as xrandr names the modes
+    it lists. The X server refuses a second mode of a name it has, as the one an earlier --size made
+    in this session: --addmode then attaches that one. The mode lasts until the X server ends."""
+    name = f"{timing.width}x{timing.height}"
+    with contextlib.suppress(DisplayError):
+        run(["xrandr", "--newmode", name, *xrandr_mode_line(timing)])
+
+    run(["xrandr", "--addmode", connector, name])
+
+
 class XrandrBackend(Backend):
     name = "X11 (xrandr)"
     adds_modes = True
@@ -917,14 +931,7 @@ class XrandrBackend(Backend):
         set_xfce_scale(change.scale)
 
     def add_mode(self, connector, timing):
-        """Gives connector a mode of timing (an edid.Timing), named WIDTHxHEIGHT as xrandr names the modes
-        it lists. The X server refuses a second mode of a name it has, as the one an earlier --size made
-        in this session: --addmode then attaches that one. The mode lasts until the X server ends."""
-        name = f"{timing.width}x{timing.height}"
-        with contextlib.suppress(DisplayError):
-            run(["xrandr", "--newmode", name, *xrandr_mode_line(timing)])
-
-        run(["xrandr", "--addmode", connector, name])
+        xrandr_add_mode(connector, timing)
 
 
 def wlr_mode(mode_id):
@@ -1043,31 +1050,35 @@ class CosmicBackend(Backend):
         )
 
 
-def mutter_proxy(auto_start):
+def mutter_proxy(service, auto_start):
+    """The proxy of DisplayConfig at service, a (bus name, object path, interface) as MUTTER."""
     from gi.repository import Gio
 
     flags = Gio.DBusProxyFlags.DO_NOT_AUTO_START
     if auto_start:
         flags = Gio.DBusProxyFlags.NONE
 
-    return Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SESSION, flags, None, *MUTTER, None)
+    return Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SESSION, flags, None, *service, None)
 
 
 class MutterBackend(Backend):
     name = "GNOME (Mutter)"
+    # Where its DisplayConfig is, and what it means when nothing owns that name
+    service = MUTTER
+    absent = "GNOME Shell is not running"
 
     def __init__(self):
-        self.proxy = mutter_proxy(auto_start=True)
+        self.proxy = mutter_proxy(self.service, auto_start=True)
 
-    @staticmethod
-    def requirement():
+    @classmethod
+    def requirement(cls):
         try:
-            owner = mutter_proxy(auto_start=False).get_name_owner()
+            owner = mutter_proxy(cls.service, auto_start=False).get_name_owner()
         except Exception as error:  # no gi, no session bus
             return f"no session bus ({error})"
 
         if owner is None:
-            return "GNOME Shell is not running"
+            return cls.absent
 
         return ""
 
@@ -1101,7 +1112,21 @@ class MutterBackend(Backend):
         self.proxy.call_sync("ApplyMonitorsConfig", arguments, Gio.DBusCallFlags.NONE, -1, None)
 
 
-BACKENDS = (MutterBackend, CosmicBackend, WlrBackend, KScreenBackend, XrandrBackend)
+class CinnamonBackend(MutterBackend):
+    """Cinnamon's Muffin, a fork of Mutter, keeps Mutter's DisplayConfig under its own name: the only
+    way to set Cinnamon's scale, which xrandr cannot. Muffin runs on X11, where xrandr gives an output a
+    mode it lacks, and Muffin then lists it."""
+
+    name = "Cinnamon (Muffin)"
+    service = MUFFIN
+    absent = "Cinnamon is not running"
+    adds_modes = True
+
+    def add_mode(self, connector, timing):
+        xrandr_add_mode(connector, timing)
+
+
+BACKENDS = (MutterBackend, CinnamonBackend, CosmicBackend, WlrBackend, KScreenBackend, XrandrBackend)
 
 
 def probe(backend_class):
