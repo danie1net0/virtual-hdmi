@@ -101,9 +101,11 @@ coverage:
     - export MUTATION_JOBS="$(python3 -B -c 'from tests.mutation.gate import usable_processors; print(usable_processors())')"
     - su tester -c "MUTATION_BASE=$MUTATION_BASE MUTATION_SCOPE=$MUTATION_SCOPE MUTATION_SHARD=$MUTATION_SHARD MUTATION_JOBS=$MUTATION_JOBS bash tests/check-mutations.sh"
 
+# A changed script takes hours (install-edid.sh alone over 1300 mutants, each running its shell tests),
+# past 3 hours in each slice. More slices would not help: they share the runner's processors.
 mutation:
   extends: .mutation
-  timeout: 3h
+  timeout: 12h
   parallel: 2
   rules:
     - if: $CI_COMMIT_TAG || $CI_PIPELINE_SOURCE == "schedule"

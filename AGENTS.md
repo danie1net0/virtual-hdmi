@@ -102,8 +102,8 @@ puts `sudo`, `doas` and `pkexec` stubs that refuse first in the tests' `PATH`, s
 the real system.
 
 `.gitlab-ci.yml` runs the tests on Python 3.9 and 3.13 and on bash 3.2 (the `bash:3.2` image),
-coverage on 3.13 and the mutation gate in two slices (`MUTATION_SHARD`, each with `MUTATION_JOBS` set
-to the processors the job may use), for every push and MR. A
+coverage on 3.13 and the mutation gate in two slices of up to 12 hours (`MUTATION_SHARD`, each with
+`MUTATION_JOBS` set to the processors the job may use; a changed script takes hours), for every push and MR. A
 branch is checked from where it left `master`, a push to `master` only for what it adds, and a
 weekly pipeline schedule (Sundays at 03:00, São Paulo time) mutates every file in `mutation:all`:
 four slices of up to 12 hours each.
