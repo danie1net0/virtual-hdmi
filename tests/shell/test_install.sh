@@ -621,6 +621,15 @@ for option in --skip-check --uninstall; do
     run_bash "bash <(cat install.sh) $option" <(cat "$CHECKOUT/install.sh") "$option"
     cd - > /dev/null || exit 1
     refused "$LINK_REFUSED" "$option refuses a run from a pipe"
+
+    # Linux gives <(...) as a link to the pipe; a named pipe, as macOS gives it, is no link
+    user
+    checkout "$(application_folder)"
+    mkdir -p "$CASE/elsewhere"
+    mkfifo "$CASE/elsewhere/install.sh"
+    cat "$CHECKOUT/install.sh" > "$CASE/elsewhere/install.sh" &
+    run_bash "bash install.sh $option, a named pipe" "$CASE/elsewhere/install.sh" "$option"
+    refused "$LINK_REFUSED" "$option refuses a run from a named pipe"
 done
 
 echo "# project files"

@@ -384,6 +384,9 @@ Run install.sh from its own folder, not through a link to the file nor from a pi
 == bash <(cat install.sh) --skip-check (status 1)
 -- errors
 Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
+== bash install.sh --skip-check, a named pipe (status 1)
+-- errors
+Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
 == install.sh --uninstall (status 1)
 -- errors
 Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
@@ -394,6 +397,9 @@ Run install.sh from its own folder, not through a link to the file nor from a pi
 -- errors
 Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
 == bash <(cat install.sh) --uninstall (status 1)
+-- errors
+Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
+== bash install.sh --uninstall, a named pipe (status 1)
 -- errors
 Run install.sh from its own folder, not through a link to the file nor from a pipe or standard input.
 == install.sh --skip-check (status 1)

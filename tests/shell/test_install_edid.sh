@@ -129,6 +129,12 @@ echo "${words[*]}" > "$file"
 EOF
 chmod +x "$GRUBBY"
 
+# The words of earlier runs, and the same words in the order they are removed in. Five of them, since
+# each awk lists an array in an order of its own: mawk (Debian) has fewer already sorted, and a run
+# with them would pass without the sort
+OLD_WORDS="video=HDMI-A-1:e video=HDMI-A-1:D video=HDMI-A-1:1920x1080@60e drm.edid_firmware=HDMI-A-1:edid/old.bin drm.edid_firmware=HDMI-A-1:edid/new.bin"
+SORTED_OLD_WORDS="drm.edid_firmware=HDMI-A-1:edid/new.bin drm.edid_firmware=HDMI-A-1:edid/old.bin video=HDMI-A-1:1920x1080@60e video=HDMI-A-1:D video=HDMI-A-1:e"
+
 # The arguments of the boot entries after grubby (see GRUBBY)
 grubby_arguments() {
     cat "$CASE/grubby-args"
@@ -829,11 +835,11 @@ called "update-initramfs -u -k $KERNEL_VERSION"
 contains "$OUTPUT" "Adjusting the kernel parameters with kernelstub" "says it uses kernelstub"
 not_called update-grub
 
-pop ', "drm.edid_firmware=HDMI-A-1:edid/old.bin", "video=HDMI-A-1:D", "video=DP-2:e"'
+pop "$(printf ', "%s"' $OLD_WORDS video=DP-2:e)"
 echo '{"user": {"kernel_options": ["quiet"]}}' > "$ROOT/etc/kernelstub/configuration.before-edid"
 run_script "$SCRIPT" "$EDID"
 status_is 0 "reinstalls with kernelstub"
-called "kernelstub -d drm.edid_firmware=HDMI-A-1:edid/old.bin video=HDMI-A-1:D"
+called "kernelstub -d $SORTED_OLD_WORDS"
 called "kernelstub -a $PARAMETERS"
 check "does not overwrite the saved kernelstub configuration" grep -q '\["quiet"\]' "$ROOT/etc/kernelstub/configuration.before-edid"
 
@@ -1066,10 +1072,10 @@ called "grubby --update-kernel=ALL --args=$PARAMETERS"
 not_called "grubby --update-kernel=ALL --remove-args"
 check "the boot entries get the parameters" test "$(grubby_arguments)" = "rhgb quiet $PARAMETERS"
 
-fedora "rhgb quiet drm.edid_firmware=HDMI-A-1:edid/old.bin video=HDMI-A-1:D video=DP-2:e"
+fedora "rhgb quiet $OLD_WORDS video=DP-2:e"
 run_script "$SCRIPT" "$EDID"
 status_is 0 "reinstalls on Fedora"
-called "grubby --update-kernel=ALL --remove-args=drm.edid_firmware=HDMI-A-1:edid/old.bin video=HDMI-A-1:D"
+called "grubby --update-kernel=ALL --remove-args=$SORTED_OLD_WORDS"
 called "grubby --update-kernel=ALL --args=video=DP-2:e $PARAMETERS"
 check "the boot entries keep the user's video= of another output" test "$(grubby_arguments)" = "rhgb quiet video=DP-2:e $PARAMETERS"
 
