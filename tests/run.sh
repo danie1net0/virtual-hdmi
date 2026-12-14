@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs all the tests: Python (unittest, no dependencies) and shell scripts, then the mutation gate
-# on what changed since origin/master (tests/check-mutations.sh; SKIP_MUTATION=1 leaves it out, as
+# on the lines changed since origin/master (tests/check-mutations.sh; SKIP_MUTATION=1 leaves it out, as
 # the CI test jobs do, since the mutation job runs it).
 #
 #   bash tests/run.sh

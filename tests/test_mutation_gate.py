@@ -167,7 +167,7 @@ class ParserTest(unittest.TestCase):
             helps,
             {
                 "help": "show this help message and exit",
-                "files": "files to mutate instead of the changed ones",
+                "files": "files to mutate whole instead of the changed lines",
                 "base": "base revision",
                 "all": "mutate every file",
                 "shard": "slice of the mutants, like 0/4",
@@ -178,30 +178,30 @@ class ParserTest(unittest.TestCase):
     def test_help_names_the_script(self):
         self.assertEqual(gate.parser().prog, "tests/check-mutations.sh")
         self.assertEqual(
-            gate.parser().description, "The mutation gate: no mutant may survive in the files that changed since the base revision."
+            gate.parser().description, "The mutation gate: no mutant may survive in the lines that changed since the base revision."
         )
 
 
-class FilesTest(unittest.TestCase):
-    def test_files_given_win(self):
-        self.assertEqual(gate.files_to_mutate(options(["--all", "a.py"]), ROOT), ["a.py"])
+class LinesToMutateTest(unittest.TestCase):
+    def test_files_given_win_and_are_mutated_whole(self):
+        self.assertEqual(gate.lines_to_mutate(options(["--all", "a.py"]), ROOT), {"a.py": None})
 
-    def test_all_is_everything(self):
-        with mock.patch.object(scope, "changed_files") as changed_files:
-            self.assertEqual(gate.files_to_mutate(options(["--all"]), ROOT), scope.everything(ROOT))
+    def test_all_is_every_line_of_everything(self):
+        with mock.patch.object(scope, "changed_lines") as changed_lines:
+            self.assertEqual(gate.lines_to_mutate(options(["--all"]), ROOT), dict.fromkeys(scope.everything(ROOT)))
 
-        changed_files.assert_not_called()
+        changed_lines.assert_not_called()
 
-    def test_the_changed_files_pull_in_what_they_affect(self):
-        with mock.patch.object(scope, "changed_files", return_value=["tests/shell/test_get.sh"]) as changed_files:
-            self.assertEqual(gate.files_to_mutate(options(["--base", "abc"]), ROOT), ["get.sh", "install.sh"])
+    def test_the_lines_changed_since_the_base(self):
+        with mock.patch.object(scope, "changed_lines", return_value={"get.sh": {3}}) as changed_lines:
+            self.assertEqual(gate.lines_to_mutate(options(["--base", "abc"]), ROOT), {"get.sh": {3}})
 
-        changed_files.assert_called_once_with(ROOT, "abc")
+        changed_lines.assert_called_once_with(ROOT, "abc")
 
     def test_an_unknown_base_mutates_everything(self):
         output = io.StringIO()
-        with contextlib.redirect_stdout(output), mock.patch.object(scope, "changed_files", return_value=None):
-            self.assertEqual(gate.files_to_mutate(options(["--base", "abc"]), ROOT), scope.everything(ROOT))
+        with contextlib.redirect_stdout(output), mock.patch.object(scope, "changed_lines", return_value=None):
+            self.assertEqual(gate.lines_to_mutate(options(["--base", "abc"]), ROOT), dict.fromkeys(scope.everything(ROOT)))
 
         self.assertEqual(output.getvalue(), "Mutation: abc is not a known revision, so every file is mutated.\n")
 
@@ -214,8 +214,27 @@ class MutantsOfTest(unittest.TestCase):
             (root / "b.sh").write_text("exit 1\n")
             found = [*python_mutants.mutants(root, "a.py"), *shell_mutants.mutants(root, "b.sh")]
             self.assertEqual(len(found), 7)
-            self.assertEqual(gate.mutants_of(root, ["a.py", "b.sh"], (0, 1)), found)
-            self.assertEqual(gate.mutants_of(root, ["a.py", "b.sh"], (1, 3)), [found[1], found[4]])
+            whole = {"a.py": None, "b.sh": None}
+            self.assertEqual(gate.mutants_of(root, whole, (0, 1)), found)
+            self.assertEqual(gate.mutants_of(root, whole, (1, 3)), [found[1], found[4]])
+
+    def test_keeps_only_the_mutants_of_the_changed_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "a.py").write_text("x = 1\ny = 2\n")
+            (root / "b.sh").write_text("exit 1\n")
+            changed = {"a.py": {2}, "b.sh": {7}}
+            found = [(mutant.path, mutant.text) for mutant in gate.mutants_of(root, changed, (0, 1))]
+
+        self.assertEqual(found, [("a.py", "x = 1\npass\n"), ("a.py", "x = 1\ny = 3\n")])
+
+    def test_a_command_of_several_lines_counts_by_any_of_them(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "b.sh").write_text("echo a \\\n    b\necho c\n")
+            found = [mutant.line for mutant in gate.mutants_in(root, "b.sh", {2})]
+
+        self.assertEqual(found, [1])
 
 
 def version(major, minor):
@@ -257,7 +276,7 @@ class MainTest(unittest.TestCase):
                     run.assert_called_once()
 
     def test_nothing_to_mutate(self):
-        with mock.patch.object(scope, "changed_files", return_value=["README.md"]):
+        with mock.patch.object(scope, "changed_lines", return_value={}):
             status, output, run = main(["--base", "abc"])
 
         self.assertEqual((status, output), (0, "Mutation: nothing to mutate since abc.\n"))

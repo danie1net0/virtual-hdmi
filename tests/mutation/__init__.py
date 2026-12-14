@@ -3,7 +3,7 @@ Mutation testing of the project's own code, with the standard library only.
 
 A mutant is a copy of one source file with one small change: a comparison flipped, a statement
 deleted, a string replaced. The tests must fail on every mutant. One that passes them survived: it
-shows a behavior that no test checks. tests/check-mutations.sh runs the gate on the files changed
+shows a behavior that no test checks. tests/check-mutations.sh runs the gate on the lines changed
 since a base revision; `python3 -m tests.mutation --help` lists the options.
 """
 

@@ -70,7 +70,7 @@ coverage:
     - su tester -c 'pip install --quiet --user coverage && bash tests/coverage.sh'
   coverage: '/^TOTAL\s.*\s(\d+(?:\.\d+)?)%$/'
 
-# The mutation gate mutates the files changed since the base: the target of a merge request, where a
+# The mutation gate mutates the lines changed since the base: the target of a merge request, where a
 # branch leaves the default branch, or the previous tip of the default branch. A push to the default
 # branch checks only what it adds, so a survivor that one push leaves is not reported again by the
 # next: a pipeline schedule (CI/CD > Schedules) mutates every file in mutation:all, which takes
@@ -101,8 +101,9 @@ coverage:
     - export MUTATION_JOBS="$(python3 -B -c 'from tests.mutation.gate import usable_processors; print(usable_processors())')"
     - su tester -c "MUTATION_BASE=$MUTATION_BASE MUTATION_SCOPE=$MUTATION_SCOPE MUTATION_SHARD=$MUTATION_SHARD MUTATION_JOBS=$MUTATION_JOBS bash tests/check-mutations.sh"
 
-# A changed script takes hours (install-edid.sh alone over 1300 mutants, each running its shell tests),
-# past 3 hours in each slice. More slices would not help: they share the runner's processors.
+# Minutes for most pushes, but a script that is new or rewritten takes hours (install-edid.sh has over
+# 1300 mutants, each running its shell tests), and so does a base git does not know, which mutates
+# every file. More slices would not help: they share the runner's processors.
 mutation:
   extends: .mutation
   timeout: 12h

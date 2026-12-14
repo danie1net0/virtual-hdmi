@@ -1,11 +1,11 @@
 """
-The mutation gate: no mutant may survive in the files that changed since the base revision.
+The mutation gate: no mutant may survive in the lines that changed since the base revision.
 
 Run it through tests/check-mutations.sh, or as python3 -m tests.mutation. The options default to
 environment variables, so CI and tests/run.sh set them the same way: MUTATION_BASE (the base
-revision, origin/master by default), MUTATION_SCOPE=all (every file), MUTATION_SHARD (one slice of
-the mutants, 0/4 to 3/4 for four slices) and MUTATION_JOBS (mutants tested at once, by default
-MAXIMUM_DEFAULT_JOBS or fewer: see default_jobs).
+revision, origin/master by default), MUTATION_SCOPE=all (every line of every file), MUTATION_SHARD
+(one slice of the mutants, 0/4 to 3/4 for four slices) and MUTATION_JOBS (mutants tested at once, by
+default MAXIMUM_DEFAULT_JOBS or fewer: see default_jobs).
 """
 
 import argparse
@@ -14,7 +14,7 @@ import re
 import sys
 from pathlib import Path
 
-from tests.mutation import python_mutants, runner, scope, shell_mutants
+from tests.mutation import lines, python_mutants, runner, scope, shell_mutants
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 GENERATORS = {".py": python_mutants.mutants, ".sh": shell_mutants.mutants}
@@ -77,7 +77,7 @@ def quota(path):
 
 def parser():
     argument_parser = argparse.ArgumentParser(prog="tests/check-mutations.sh", description=__doc__.strip().splitlines()[0])
-    argument_parser.add_argument("files", nargs="*", help="files to mutate instead of the changed ones")
+    argument_parser.add_argument("files", nargs="*", help="files to mutate whole instead of the changed lines")
     argument_parser.add_argument("--base", default=os.environ.get("MUTATION_BASE", "origin/master"), help="base revision")
     argument_parser.add_argument(
         "--all", action="store_true", default=os.environ.get("MUTATION_SCOPE") == "all", help="mutate every file"
@@ -96,25 +96,37 @@ def say(line):
     print(line, flush=True)
 
 
-def files_to_mutate(options, root):
+def lines_to_mutate(options, root):
+    """{file: the numbers of the lines to mutate in it, or None for all of them}."""
     if options.files:
-        return options.files
+        return dict.fromkeys(options.files)
 
     if options.all:
-        return scope.everything(root)
+        return dict.fromkeys(scope.everything(root))
 
-    changed = scope.changed_files(root, options.base)
+    changed = scope.changed_lines(root, options.base)
     if changed is None:
         say(f"Mutation: {options.base} is not a known revision, so every file is mutated.")
-        return scope.everything(root)
+        return dict.fromkeys(scope.everything(root))
 
-    return scope.affected(root, changed)
+    return changed
 
 
-def mutants_of(root, files, slice_of_mutants):
+def mutants_of(root, changed, slice_of_mutants):
     index, total = slice_of_mutants
-    found = [mutant for path in files for mutant in GENERATORS[Path(path).suffix](root, path)]
+    found = [mutant for path, numbers in changed.items() for mutant in mutants_in(root, path, numbers)]
     return found[index::total]
+
+
+def mutants_in(root, path, numbers):
+    """The mutants of the file at path that replace one of the lines with these numbers, or all of
+    them when numbers is None."""
+    found = GENERATORS[Path(path).suffix](root, path)
+    if numbers is None:
+        return found
+
+    original = (root / path).read_text()
+    return [mutant for mutant in found if not numbers.isdisjoint(lines.replaced_lines(original, mutant.text))]
 
 
 def supported(version):
@@ -135,13 +147,13 @@ def main(arguments, root=ROOT):
         return 2
 
     options = parser().parse_args(arguments)
-    files = files_to_mutate(options, root)
-    if not files:
+    changed = lines_to_mutate(options, root)
+    if not changed:
         say(f"Mutation: nothing to mutate since {options.base}.")
         return 0
 
-    mutants = mutants_of(root, files, options.shard)
-    say(f"Mutation of {', '.join(files)}: {len(mutants)} mutants.")
+    mutants = mutants_of(root, changed, options.shard)
+    say(f"Mutation of {', '.join(changed)}: {len(mutants)} mutants.")
     try:
         results = runner.run(root, mutants, options.jobs, report=say)
     except runner.BaselineFailure as failure:
