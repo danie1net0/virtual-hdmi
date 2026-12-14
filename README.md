@@ -155,7 +155,8 @@ xrandr (X11) and wlr-randr (sway, Hyprland) add the size instead, with no passwo
 <br>
 
 Without a saved scale, tablet-like resolutions such as 2360×1640 get 150% and the others 100%. On
-X11, only XFCE scales, through its window scaling for the whole part and its font DPI for the rest.
+X11, Cinnamon scales as GNOME does, XFCE through its window scaling for the whole part and its font
+DPI for the rest, and MATE and i3 do not scale.
 
 </details>
 
@@ -186,7 +187,7 @@ HDMI dummy plug does the same job in hardware.
 
 The setup edits the boot files it finds and keeps a `*.before-edid` copy of each; the header of
 [scripts/install-edid.sh](scripts/install-edid.sh) says how to undo it. To remove the app, add
-`-s -- --uninstall` after `bash` in the install line; to pin a release, put `VERSION=v0.8.0` before
+`-s -- --uninstall` after `bash` in the install line; to pin a release, put `VERSION=v0.9.0` before
 `bash` ([CHANGELOG.md](CHANGELOG.md)). From a clone, `bash install.sh` does the same as the install
 line (`--help` lists the options), and `python3 virtual-monitor.py` runs the command.
 

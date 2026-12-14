@@ -3,6 +3,24 @@
 Each `## vX.Y.Z` section becomes the GitLab release of that tag: CI creates the release from it when
 the tag is pushed. Pin a version with `VERSION=vX.Y.Z` (see `get.sh`).
 
+## v0.9.0 (2026-12-14)
+
+- Cinnamon has its own backend: the app switches its resolution and its scale through Muffin, with
+  the scales Muffin accepts. Before, it went through xrandr, which set no scale there.
+- Virtual machines: the virtual monitor can go on a virtual machine's output (`Virtual-1`), whose
+  first size also goes in the kernel's `video=` parameter, since its driver may read no EDID.
+  **Other size** and `--size` add a new size at once where the desktop's display tool can, and
+  otherwise install it for the next boot and say so.
+- sway, Hyprland and other wlroots desktops: with no virtual monitor installed, **Other size** and
+  `--size` add the size through wlr-randr, with no password.
+- Sizes asked for before stay in the EDID, up to nine modes, so going back to one needs no password.
+- A new size whose EDID the driver ignores now fails with the reason, and nothing is kept.
+- XFCE: a scale such as 1.5 no longer draws the text too large. The window scaling takes the whole
+  part of the scale and the font DPI the rest.
+- Over SSH, the app uses the X display and the cookie of your own running programs, so it finds the
+  desktop of a VDI such as Jump Desktop's on `:99`, and not the login screen on `:0`.
+- The READMEs are simpler to follow: what the app does, how it works and three setup steps come first.
+
 ## v0.8.0 (2026-12-08)
 
 - On X11 with no virtual monitor installed, as in a virtual machine, **Other size** and `--size`

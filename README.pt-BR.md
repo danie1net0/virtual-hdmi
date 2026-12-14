@@ -155,7 +155,8 @@ instalado, o xrandr (X11) e o wlr-randr (sway, Hyprland) acrescentam o tamanho, 
 <br>
 
 Sem escala salva, as resoluções de tablet, como 2360×1640, ficam em 150% e as outras em 100%. No
-X11, só o XFCE muda a escala, pela escala de janelas na parte inteira e pelo DPI das fontes no resto.
+X11, o Cinnamon muda a escala como o GNOME, o XFCE pela escala de janelas na parte inteira e pelo
+DPI das fontes no resto, e o MATE e o i3 não mudam a escala.
 
 </details>
 
@@ -187,7 +188,7 @@ um dummy plug HDMI faz o mesmo papel no hardware.
 A configuração edita os arquivos de boot que encontrar e guarda uma cópia `*.before-edid` de cada
 um; o cabeçalho de [scripts/install-edid.sh](scripts/install-edid.sh) diz como desfazer. Para
 remover o app, acrescente `-s -- --uninstall` depois de `bash` na linha de instalação; para fixar
-uma versão, ponha `VERSION=v0.8.0` antes de `bash` ([CHANGELOG.md](CHANGELOG.md)). Num clone,
+uma versão, ponha `VERSION=v0.9.0` antes de `bash` ([CHANGELOG.md](CHANGELOG.md)). Num clone,
 `bash install.sh` faz o mesmo que a linha de instalação (`--help` lista as opções), e
 `python3 virtual-monitor.py` roda o comando.
 
