@@ -57,7 +57,7 @@ compositors:
   timeout: 20m
   parallel:
     matrix:
-      - SESSION: [x11, gnome, kde, sway]
+      - SESSION: [x11, gnome, cinnamon, kde, sway]
   script:
     - bash tests/compositors/run.sh "$SESSION"
 

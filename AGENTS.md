@@ -113,14 +113,15 @@ it lists.
 A `vX.Y.Z` tag also runs the `release` job (Docker runner), which creates the GitLab release.
 
 `bash tests/compositors/run.sh SESSION` runs the app against a real compositor with no screen, in a
-Debian 13 container: `x11` (Xorg with the dummy driver), `gnome` (Mutter nested on Xvfb), `kde`
-(KWin's virtual output) and `sway` (headless, with xrandr, XWayland and kscreen-doctor installed:
-xrandr must be refused, an exported `DISPLAY=:0` must not hide the Wayland session, and
-kscreen-doctor is not tried with no KWin running). It checks a switch through the compositor's own tool and `--next` through `--list` on
-x11 and gnome, the scale through the compositor's tool on gnome, kde and sway, `--size` through a
-custom mode on sway, and on gnome that
-`--scale 1.75` takes Mutter's whole scale 2 and says so (KWin's and
-sway's outputs have one mode each); CI runs every session in the `compositors` job. Run it after
+Debian 13 container: `x11` (Xorg with the dummy driver), `gnome` (Mutter nested on Xvfb),
+`cinnamon` (Muffin on Xorg with the dummy driver), `kde` (KWin's virtual output) and `sway`
+(headless, with xrandr, XWayland and kscreen-doctor installed: xrandr must be refused, an exported
+`DISPLAY=:0` must not hide the Wayland session, and kscreen-doctor is not tried with no KWin
+running). It checks a switch through the compositor's own tool and `--next` through `--list` on
+x11, gnome and cinnamon, the scale through the compositor's tool on gnome, cinnamon, kde and sway,
+`--size` through a mode xrandr adds on cinnamon and a custom mode on sway, and on gnome and cinnamon
+that `--scale 1.75` takes the whole scale 2 and says so (KWin's and sway's outputs have one mode
+each); CI runs every session in the `compositors` job. Run it after
 changing a backend in `displays.py`; the header has the `docker run` line. COSMIC and the output off and on of
 `set-edid.sh` stay out: Debian has no COSMIC, and the reconnect needs a DRM device.
 

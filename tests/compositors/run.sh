@@ -3,13 +3,15 @@
 # the compositor's own tool, --next through the app's --list. Each SESSION covers one backend of
 # virtual_monitor/displays.py:
 #
-#   x11    Xorg with the dummy driver, many modes     X11 (xrandr): switch, --next, and a stale
-#                                                     wayland-0 left by a crashed compositor
-#   gnome  Mutter nested on Xvfb, three dummy modes   GNOME (Mutter): switch, --next, scale
-#   kde    KWin's virtual output, one mode            KDE Plasma (kscreen-doctor): scale, with
-#                                                     wlr-randr installed, which KWin refuses
-#   sway   sway headless, one mode                    Wayland (wlr-randr): scale, and --size
-#                                                     through a custom mode
+#   x11       Xorg with the dummy driver, many modes    X11 (xrandr): switch, --next, and a stale
+#                                                       wayland-0 left by a crashed compositor
+#   gnome     Mutter nested on Xvfb, three dummy modes  GNOME (Mutter): switch, --next, scale
+#   cinnamon  Muffin on Xorg with the dummy driver      Cinnamon (Muffin): switch, --next, scale,
+#                                                       and --size through a mode xrandr adds
+#   kde       KWin's virtual output, one mode           KDE Plasma (kscreen-doctor): scale, with
+#                                                       wlr-randr installed, which KWin refuses
+#   sway      sway headless, one mode                   Wayland (wlr-randr): scale, and --size
+#                                                       through a custom mode
 #
 # The sway session also has xrandr, XWayland and kscreen-doctor with Qt's Wayland plugin. xrandr
 # only reaches XWayland and must not take over: with wlr-randr failing, the app must refuse it and
@@ -35,6 +37,8 @@ SESSION="${1:-}"
 X11_DISPLAY=":7"
 XVFB_DISPLAY=":8"
 GNOME_MODES="1920x1080@60:1280x720@60:2560x1440@60"
+# A size that neither the dummy driver nor sway's headless output lists
+CUSTOM_SIZE="1440x960"
 WAIT_SECONDS=90
 
 fail() {
@@ -43,7 +47,7 @@ fail() {
 }
 
 usage() {
-    echo "Usage: bash tests/compositors/run.sh x11|gnome|kde|sway" >&2
+    echo "Usage: bash tests/compositors/run.sh x11|gnome|cinnamon|kde|sway" >&2
     exit 2
 }
 
@@ -55,15 +59,21 @@ expected_backend() {
     case "$SESSION" in
         x11) echo "X11 (xrandr)" ;;
         gnome) echo "GNOME (Mutter)" ;;
+        cinnamon) echo "Cinnamon (Muffin)" ;;
         kde) echo "KDE Plasma (kscreen-doctor)" ;;
         sway) echo "Wayland (wlr-randr)" ;;
     esac
 }
 
+xorg_packages() {
+    echo "xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils"
+}
+
 packages() {
     case "$SESSION" in
-        x11) echo "python3 xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils" ;;
+        x11) echo "python3 $(xorg_packages)" ;;
         gnome) echo "python3 python3-gi gir1.2-glib-2.0 dbus mutter xvfb libglib2.0-bin" ;;
+        cinnamon) echo "python3 python3-gi gir1.2-glib-2.0 dbus muffin cinnamon-settings-daemon libglib2.0-bin $(xorg_packages)" ;;
         kde) echo "python3 dbus kwin-wayland libkscreen-bin qt6-wayland wlr-randr" ;;
         sway) echo "python3 sway wlr-randr xwayland x11-xserver-utils libkscreen-bin qt6-wayland" ;;
     esac
@@ -98,6 +108,10 @@ EOF
 
 prepare_gnome() {
     :
+}
+
+prepare_cinnamon() {
+    prepare_x11
 }
 
 # kwin_wayland has file capabilities, which a container without them refuses to run; a copy has none
@@ -160,23 +174,42 @@ leave_stale_wayland_socket() {
         "$XDG_RUNTIME_DIR/wayland-0"
 }
 
+start_xorg() {
+    Xorg "$X11_DISPLAY" -noreset -nolisten tcp -logfile "$XDG_RUNTIME_DIR/xorg.log" > "$1" 2>&1 &
+}
+
+# Waits for the socket of the X server on display $1, whose output goes to the file $2
+wait_for_x_server() {
+    deadline=$((SECONDS + WAIT_SECONDS))
+    until [[ -S "/tmp/.X11-unix/X${1#:}" ]]; do
+        [[ $SECONDS -lt $deadline ]] || fail "the X server $1 did not start in $WAIT_SECONDS seconds:
+$(tail -n 20 "$2")"
+        sleep 0.2
+    done
+}
+
 start_x11() {
     leave_stale_wayland_socket
-    Xorg "$X11_DISPLAY" -noreset -nolisten tcp -logfile "$XDG_RUNTIME_DIR/xorg.log" > "$XDG_RUNTIME_DIR/compositor.log" 2>&1 &
+    start_xorg "$XDG_RUNTIME_DIR/compositor.log"
 }
 
 start_gnome() {
     start_bus
     Xvfb "$XVFB_DISPLAY" -screen 0 3840x2160x24 > "$XDG_RUNTIME_DIR/xvfb.log" 2>&1 &
-    deadline=$((SECONDS + WAIT_SECONDS))
-    until [[ -S "/tmp/.X11-unix/X${XVFB_DISPLAY#:}" ]]; do
-        [[ $SECONDS -lt $deadline ]] || fail "Xvfb did not start in $WAIT_SECONDS seconds:
-$(tail -n 20 "$XDG_RUNTIME_DIR/xvfb.log")"
-        sleep 0.2
-    done
+    wait_for_x_server "$XVFB_DISPLAY" "$XDG_RUNTIME_DIR/xvfb.log"
 
     DISPLAY="$XVFB_DISPLAY" MUTTER_DEBUG_DUMMY_MODE_SPECS="$GNOME_MODES" \
         mutter --nested --wayland --no-x11 > "$XDG_RUNTIME_DIR/compositor.log" 2>&1 &
+}
+
+# Muffin runs only in a session it knows the type of, and reads the touchscreen settings of
+# cinnamon-settings-daemon
+start_cinnamon() {
+    start_bus
+    start_xorg "$XDG_RUNTIME_DIR/xorg.output"
+    wait_for_x_server "$X11_DISPLAY" "$XDG_RUNTIME_DIR/xorg.output"
+
+    XDG_SESSION_TYPE=x11 DISPLAY="$X11_DISPLAY" muffin --replace > "$XDG_RUNTIME_DIR/compositor.log" 2>&1 &
 }
 
 start_kde() {
@@ -259,19 +292,28 @@ xrandr_shows() {
     DISPLAY="$X11_DISPLAY" xrandr --query | grep -E "^ +$size .*\*" > /dev/null
 }
 
-mutter_state() {
-    gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig \
-        --method org.gnome.Mutter.DisplayConfig.GetCurrentState
+# The DisplayConfig of the session: Muffin, Mutter's fork, keeps Mutter's under its own name
+display_config() {
+    case "$SESSION" in
+        gnome) echo org.gnome.Mutter.DisplayConfig ;;
+        cinnamon) echo org.cinnamon.Muffin.DisplayConfig ;;
+    esac
 }
 
-mutter_shows() {
+display_config_state() {
+    service="$(display_config)"
+    path="/${service//.//}"
+    gdbus call --session --dest "$service" --object-path "$path" --method "$service.GetCurrentState"
+}
+
+display_config_shows() {
     size="$1"
-    mutter_state | grep -E "'$size@[0-9.]+', [0-9]+, [0-9]+, [0-9.]+, [0-9.]+, \[[^]]*\], \{[^}]*'is-current': <true>" > /dev/null
+    display_config_state | grep -E "'$size@[0-9.]+', [0-9]+, [0-9]+, [0-9.]+, [0-9.]+, \[[^]]*\], \{[^}]*'is-current': <true>" > /dev/null
 }
 
 # The logical monitors follow the monitors: (x, y, scale, transform, primary, [...], {...})
-mutter_scale() {
-    mutter_state | grep -o -E "\(0, 0, [0-9.]+, uint32" | sed -E 's/\(0, 0, ([0-9.]+), uint32/\1/' | head -n 1
+display_config_scale() {
+    display_config_state | grep -o -E "\(0, 0, [0-9.]+, uint32" | sed -E 's/\(0, 0, ([0-9.]+), uint32/\1/' | head -n 1
 }
 
 wlr_scale() {
@@ -323,26 +365,39 @@ check_x11() {
 }
 
 check_gnome() {
-    check_switch mutter_shows
+    check_switch display_config_shows
 
     # Mutter offers a scale only when the logical size stays large enough: 1280x720 has 1 alone
     app --apply 2560x1440@60.000 --temp
-    check_scale mutter_scale
-    check_whole_scales_only
+    check_scale display_config_scale
+    check_whole_scales_only 2560x1440
 }
 
-# Mutter on X11 has whole scales only: --scale 1.75 takes 2 and says so. The scale goes back to 1
-# first, so the 2 read after it comes from this switch and not from check_scale
+# Mutter without fractional scaling, and Muffin, have whole scales only: --scale 1.75 on the current
+# mode, of size $1, takes 2 and says so. The scale goes back to 1 first, so the 2 read after it
+# comes from this switch and not from check_scale
 check_whole_scales_only() {
+    size="$1"
     app --scale 1 --temp
-    scale="$(mutter_scale)" || fail "the compositor's tool did not give the scale"
+    scale="$(display_config_scale)" || fail "the compositor's tool did not give the scale"
     [[ "$scale" == 1.0 ]] || fail "--scale 1 left the scale at $scale"
 
     output="$(app --scale 1.75 --temp 2>&1)" || fail "--scale 1.75 failed: $output"
 
-    [[ "$output" == *"has no scale 1.75 for 2560x1440, so it took 2,"* ]] || fail "--scale 1.75 gave: $output"
-    scale="$(mutter_scale)" || fail "the compositor's tool did not give the scale"
+    [[ "$output" == *"has no scale 1.75 for $size, so it took 2,"* ]] || fail "--scale 1.75 gave: $output"
+    scale="$(display_config_scale)" || fail "the compositor's tool did not give the scale"
     [[ "$scale" == 2.0 ]] || fail "--scale 1.75 left the scale at $scale"
+}
+
+# Muffin runs on X11, where a size the output does not list comes through xrandr, with no virtual
+# monitor and no password, and Muffin then lists it
+check_cinnamon() {
+    check_switch display_config_shows
+
+    app --size 2048x1536 --temp
+    check_scale display_config_scale
+    check_whole_scales_only 2048x1536
+    check_custom_size display_config_shows
 }
 
 check_kde() {
@@ -356,19 +411,25 @@ check_exported_display_ignored() {
     [[ "$listing" == "session: $(expected_backend)"* ]] || fail "with DISPLAY=:0, --list gave: $listing"
 }
 
-# wlroots lists only the modes an output offers, one on a headless output: --size gives it a custom
-# one, with no virtual monitor and no password
+# --size of a size the output does not list adds it as a mode, with no virtual monitor and no
+# password, and switches to it; compositor_shows says whether the compositor has a size current
 check_custom_size() {
-    output="$(app --size 1600x900 --temp 2>&1)" || fail "--size 1600x900 failed: $output"
+    compositor_shows="$1"
+    output="$(app --size "$CUSTOM_SIZE" --temp 2>&1)" || fail "--size $CUSTOM_SIZE failed: $output"
 
-    [[ "$output" == "Adding 1600x900 to "* ]] || fail "--size 1600x900 gave: $output"
-    size="$(wlr_size)" || fail "the compositor's tool did not give the size"
-    [[ "$size" == 1600x900 ]] || fail "--size 1600x900 left the size at $size"
+    [[ "$output" == "Adding $CUSTOM_SIZE to "* ]] || fail "--size $CUSTOM_SIZE gave: $output"
+    "$compositor_shows" "$CUSTOM_SIZE" || fail "the compositor does not show $CUSTOM_SIZE"
 }
 
+wlr_shows() {
+    [[ "$(wlr_size)" == "$1" ]]
+}
+
+# wlroots lists only the modes an output offers, one on a headless output: --size gives it a custom
+# one
 check_sway() {
     check_scale wlr_scale
-    check_custom_size
+    check_custom_size wlr_shows
     check_xrandr_refused
     check_exported_display_ignored
 }
@@ -379,7 +440,7 @@ stop() {
 }
 
 case "$SESSION" in
-    x11 | gnome | kde | sway) ;;
+    x11 | gnome | cinnamon | kde | sway) ;;
     *) usage ;;
 esac
 
