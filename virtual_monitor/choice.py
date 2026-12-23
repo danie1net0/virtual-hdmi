@@ -93,8 +93,9 @@ def autostart_entry():
 
 def save(connector, mode, virtual=False):
     """Remembers mode with its size and rate, and whether the rate is variable (VRR): KScreen numbers
-    its modes again after a new EDID, and the id alone could name another resolution at the next restore. virtual says that connector is
-    the virtual monitor's output, which another session may name otherwise."""
+    its modes again after a new EDID, and the id alone could name another resolution at the next
+    restore. virtual says that connector is the virtual monitor's output, which another session may
+    name otherwise."""
     saved = {
         "connector": connector,
         "mode": mode.id,

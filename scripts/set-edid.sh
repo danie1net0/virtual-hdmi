@@ -10,10 +10,10 @@
 # /sys/kernel/debug/dri/N/OUTPUT/edid_override), then disconnects and reconnects the output
 # (/sys/class/drm/cardN-OUTPUT/status), so the desktop reads its modes again, and checks that the
 # output shows the new EDID (/sys/class/drm/cardN-OUTPUT/edid): a driver that keeps its own, as a
-# virtual machine's video does, takes the override and ignores it, and then nothing is kept. The override lasts
-# until the next boot, so the script keeps a copy in /var/lib/virtual-monitor and, with systemd,
-# the virtual-monitor-edid service sets it again at every boot, before the login screen (in
-# multi-user.target, so it also runs where no display manager starts the desktop).
+# virtual machine's video does, takes the override and ignores it, and then nothing is kept. The
+# override lasts until the next boot, so the script keeps a copy in /var/lib/virtual-monitor and,
+# with systemd, the virtual-monitor-edid service sets it again at every boot, before the login
+# screen (in multi-user.target, so it also runs where no display manager starts the desktop).
 #
 # Needs the output set up by install-edid.sh, whose video=OUTPUT:e keeps it connected, and a
 # driver with the override. NVIDIA's own modules have no override, and kernel lockdown (Secure

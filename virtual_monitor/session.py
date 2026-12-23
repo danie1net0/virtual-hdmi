@@ -23,10 +23,11 @@ tell an X11 desktop that runs a nested compositor from a Wayland desktop, so it 
 for the session's. The owner of an X socket does not tell the session's either: LightDM runs the
 desktop's server as root, while another program's server (an Xvfb for screenshots) runs as the user,
 with its cookie in a file of its own. A cookie may also be stale: ~/.Xauthority keeps the one of a
-session that ended, while a remote desktop (a VDI) runs the session's server with its cookie elsewhere;
-the processes of the session tell its display and cookie. The other sockets are only looked at, never connected to: systemd starts the service behind a socket
-it holds (and GNOME starts XWayland) on the first connection. It only finds sessions of the same
-user: the sockets of other users are not readable anyway.
+session that ended, while a remote desktop (a VDI) runs the session's server with its cookie
+elsewhere; the processes of the session tell its display and cookie. The other sockets are only
+looked at, never connected to: systemd starts the service behind a socket it holds (and GNOME starts
+XWayland) on the first connection. It only finds sessions of the same user: the sockets of other
+users are not readable anyway.
 """
 
 import collections

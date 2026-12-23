@@ -47,9 +47,9 @@ WAIT_MILLISECONDS = 500
 RATE_TOLERANCE_HZ = 0.25
 BUILT_IN = ("eDP", "LVDS", "DSI", "DPI", "Virtual", "Writeback")
 PREFERRED_KINDS = ("HDMI", "DP", "DVI")
-# When write_edid cannot write the EDID file: TMPDIR full, read-only or gone
+# When save_edid cannot write the EDID file: TMPDIR full, read-only or gone
 WRITE_FAILED = "Cannot write the EDID file, so nothing changed: {error}"
-# The folders of the EDID files write_edid wrote, until remove_edids removes them
+# The folders of the EDID files save_edid wrote, until remove_edids removes them
 EDID_FOLDERS = []
 
 
@@ -146,7 +146,7 @@ def target_output(drm=DRM):
 
 def write_edid(modes):
     """Generates the EDID of the modes into a temporary file (save_edid) and returns its path; raises
-    EdidError."""
+    EdidError for modes it cannot hold, and OSError as save_edid does."""
     _timings, data = edid.generate(modes)
     return save_edid(data)
 
@@ -162,7 +162,7 @@ def save_edid(data):
 
 
 def remove_edids():
-    """Removes the EDID files of write_edid and their folders: install-edid.sh and set-edid.sh copy
+    """Removes the EDID files of save_edid and their folders: install-edid.sh and set-edid.sh copy
     the file, which is of no use once the command that took it has ended. The window removes them
     when its command ends; the terminal, whose process ends right after the command, at exit. A
     folder already gone (a cleaner of /tmp) is no error."""

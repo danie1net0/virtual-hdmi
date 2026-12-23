@@ -1441,9 +1441,9 @@ has_text() {
 }
 
 # mkinitcpio joins /etc/kernel/cmdline (when it is a file) and then the *.conf files of
-# /etc/cmdline.d and its folders, in sort -V order, into the UKI command line; it reads the running one only with no
-# such file at all. The kernel keeps the last drm.edid_firmware=, so with that folder ours goes in
-# a file of its own there, which comes last.
+# /etc/cmdline.d and its folders, in sort -V order, into the UKI command line; it reads the running
+# one only with no such file at all. The kernel keeps the last drm.edid_firmware=, so with that
+# folder ours goes in a file of its own there, which comes last.
 uses_command_line_folder() {
     mkinitcpio_builds_uki && [[ -d "$COMMAND_LINE_FOLDER" ]]
 }

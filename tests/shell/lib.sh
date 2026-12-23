@@ -61,10 +61,10 @@ stub() {
     chmod +x "$STUBS/$name"
 }
 
-# run_script script [arguments...]: runs in the sandbox; leaves stdout in $OUTPUT, stderr in $ERRORS and the exit code in $STATUS.
-# EXTRA_PATH, when set, goes at the end of the sandbox PATH. UNSET_ROOT=1 runs without ROOT, as on
-# a real machine (only for runs that stop before writing anything), with the tools that write
-# refusing to (a stub of the case still comes first).
+# run_script script [arguments...]: runs in the sandbox; leaves stdout in $OUTPUT, stderr in $ERRORS
+# and the exit code in $STATUS. EXTRA_PATH, when set, goes at the end of the sandbox PATH.
+# UNSET_ROOT=1 runs without ROOT, as on a real machine (only for runs that stop before writing
+# anything), with the tools that write refusing to (a stub of the case still comes first).
 run_script() {
     local script="$1" path="$STUBS:$TOOLS_FOLDER${EXTRA_PATH:+:$EXTRA_PATH}" root_setting=(ROOT="$ROOT")
     shift

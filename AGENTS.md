@@ -35,7 +35,11 @@ modules) are notes, not defaults.
   fails, keeping nothing, when the output's EDID in `/sys/class/drm` is not the new one (a driver
   that ignores the override, as a virtual machine's); a systemd service sets it again at every boot.
   `install-edid.sh` takes a third argument, MODE (`WIDTHxHEIGHT@RATE`), that makes its `video=` word
-  `video=OUTPUT:MODEe`: the kernel adds that mode even where the driver reads no EDID.
+  `video=OUTPUT:MODEe`: the kernel adds that mode even where the driver reads no EDID. Three more
+  stay in the repository, run by hand for a lighter session on a headless server: `install-xfce.sh`
+  (XFCE and LightDM with auto-login next to GNOME, Debian and Ubuntu only) and `install-session.sh`,
+  which installs `keep-session.sh` as a service that gives the seat back to the auto-login session
+  when GDM opens the login screen over it.
 - `edid/virtual-monitor.bin`: the default EDID, equal to `edid.generate(DEFAULT_MODES)`; its clocks
   (`SAFE_CLOCKS_MHZ`) are standard ones every GPU generates, the RK3566 PLL included.
 - `virtual_monitor/edid_setup.py`: picks the output for the EDID (the one at boot, else a free
