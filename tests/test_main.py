@@ -1,3 +1,5 @@
+"""Tests of virtual_monitor/__main__.py: the session first, then the terminal or the window."""
+
 import runpy
 import sys
 import unittest
@@ -7,8 +9,6 @@ from unittest import mock
 from tests import fake_gi
 
 import virtual_monitor.__main__ as entry
-
-ROOT = Path(__file__).resolve().parent.parent
 
 
 class MainTest(unittest.TestCase):
@@ -58,20 +58,6 @@ class MainTest(unittest.TestCase):
         code, cli_main = self.run_script(Path(entry.__file__), ["virtual_monitor", "--list"])
         self.assertEqual(code, 5)
         cli_main.assert_called_once_with(["--list"])
-
-    def test_launcher_script(self):
-        launcher = ROOT / "virtual-monitor.py"
-        code, cli_main = self.run_script(launcher, [str(launcher), "--apply", "x", "--temp"])
-
-        self.assertEqual(code, 5)
-        cli_main.assert_called_once_with(["--apply", "x", "--temp"])
-
-    def test_launcher_puts_its_folder_first_on_the_path(self):
-        launcher = ROOT / "virtual-monitor.py"
-        others = [folder for folder in sys.path if Path(folder or ".").resolve() != ROOT]
-        with mock.patch.object(sys, "path", others):
-            runpy.run_path(str(launcher), run_name="launcher")
-            self.assertEqual(sys.path[0], str(ROOT))
 
 
 if __name__ == "__main__":

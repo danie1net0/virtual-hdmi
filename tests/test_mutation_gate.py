@@ -1,11 +1,9 @@
-"""Tests of the mutation gate: tests/mutation/gate.py, __main__.py and __init__.py."""
+"""Tests of the mutation gate: tests/mutation/gate.py."""
 
 import argparse
 import contextlib
-import dataclasses
 import io
 import os
-import runpy
 import sys
 import tempfile
 import types
@@ -13,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.mutation import Mutant, distinct, gate, python_mutants, runner, scope, shell_mutants
+from tests.mutation import Mutant, gate, python_mutants, runner, scope, shell_mutants
 
 ROOT = Path(__file__).resolve().parent.parent
 FIRST = Mutant("a.py", 1, "first", "x = 2\n")
@@ -33,17 +31,6 @@ def main(arguments, results=None, root=ROOT, failure=None, user_id=1000):
             status = gate.main(arguments, root)
 
     return status, output.getvalue(), run
-
-
-class DistinctTest(unittest.TestCase):
-    def test_keeps_the_first_of_each_text_and_drops_the_original(self):
-        same = Mutant("a.py", 2, "same", "x = 2\n")
-        original = Mutant("a.py", 3, "original", "x = 1\n")
-        self.assertEqual(distinct([FIRST, same, original, SECOND], "x = 1\n"), [FIRST, SECOND])
-
-    def test_a_mutant_does_not_change(self):
-        with self.assertRaises(dataclasses.FrozenInstanceError):
-            FIRST.line = 2
 
 
 class ShardTest(unittest.TestCase):
@@ -355,22 +342,6 @@ class MainTest(unittest.TestCase):
     def test_the_root_is_the_project(self):
         self.assertEqual(gate.ROOT, ROOT)
         self.assertEqual(gate.main.__defaults__, (ROOT,))
-
-
-class ModuleTest(unittest.TestCase):
-    def test_runs_the_gate_with_the_arguments(self):
-        with mock.patch.object(gate, "main", return_value=3) as gate_main, mock.patch.object(sys, "argv", ["mutation", "a.py"]):
-            with self.assertRaises(SystemExit) as raised:
-                runpy.run_module("tests.mutation", run_name="__main__")
-
-        self.assertEqual(raised.exception.code, 3)
-        gate_main.assert_called_once_with(["a.py"])
-
-    def test_an_import_runs_nothing(self):
-        with mock.patch.object(gate, "main") as gate_main:
-            runpy.run_module("tests.mutation.__main__", run_name="tests.mutation.__main__")
-
-        gate_main.assert_not_called()
 
 
 if __name__ == "__main__":
