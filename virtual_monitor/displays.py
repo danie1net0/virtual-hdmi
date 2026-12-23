@@ -748,7 +748,7 @@ def variant_layout(layout, variant):
     return [(*item[:5], [variant_member(member, variant) for member in item[5]]) for item in layout]
 
 
-def lease_specs(monitors, layout):
+def monitors_for_lease(monitors, layout):
     """(connector, vendor, product, serial) of each monitor from GetCurrentState that is for lease (a VR
     headset that an application leases through DRM) and stays off in layout. Mutter keeps a monitor for
     lease only when ApplyMonitorsConfig lists it in monitors-for-lease, as its own configurations carry
@@ -759,14 +759,14 @@ def lease_specs(monitors, layout):
 
 
 def global_properties(monitors, layout, reported, variant):
-    """The properties of ApplyMonitorsConfig, wrapped by variant: monitors-for-lease (lease_specs) when
-    a monitor is for lease, as Mutter reads its absence as none; and the layout-mode of reported, the
-    properties of GetCurrentState, where it says supports-changing-layout-mode. Without layout-mode
-    Mutter lays the monitors out in its default mode, the logical one on Wayland, though it may run
-    the physical one from monitors.xml, and mutter_layout places them in the mode in use; where the
-    mode cannot change, Mutter refuses layout-mode ("Can't set layout mode")."""
+    """The properties of ApplyMonitorsConfig, wrapped by variant: monitors-for-lease when a monitor is
+    for lease (monitors_for_lease), as Mutter reads its absence as none; and the layout-mode of
+    reported, the properties of GetCurrentState, where it says supports-changing-layout-mode. Without
+    layout-mode Mutter lays the monitors out in its default mode, the logical one on Wayland, though
+    it may run the physical one from monitors.xml, and mutter_layout places them in the mode in use;
+    where the mode cannot change, Mutter refuses layout-mode ("Can't set layout mode")."""
     properties = {}
-    leased = lease_specs(monitors, layout)
+    leased = monitors_for_lease(monitors, layout)
     if leased:
         properties["monitors-for-lease"] = variant(MUTTER_LEASE_TYPE, leased)
 

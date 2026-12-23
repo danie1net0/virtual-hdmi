@@ -1622,7 +1622,7 @@ class MutterBackendTest(unittest.TestCase):
         self.assertEqual(variant.value[2], [(0, 0, 1.0, 0, True, [("HDMI-1", "a", {})]), (1920, 0, 1.0, 0, False, [("DP-2", "vr", {})])])
         self.assertEqual(variant.value[3], {})
 
-    def test_lease_specs_are_the_monitors_for_lease_left_off(self):
+    def test_monitors_for_lease_are_those_for_lease_and_left_off(self):
         monitors = [
             with_properties(mutter_monitor("DP-1", ("a", False, True)), {"is-for-lease": True}),
             with_properties(mutter_monitor("DP-2", ("b", False, True)), {"is-for-lease": True}),
@@ -1631,7 +1631,7 @@ class MutterBackendTest(unittest.TestCase):
         ]
         layout = [(0, 0, 1.0, 0, True, [("DP-2", "b", {}), ("DP-4", "d", {})])]
 
-        self.assertEqual(displays.lease_specs(monitors, layout), [("DP-1", "VHD", "Virtual", "0")])
+        self.assertEqual(displays.monitors_for_lease(monitors, layout), [("DP-1", "VHD", "Virtual", "0")])
         self.assertEqual(displays.global_properties(monitors, layout, {}, fake_gi.Variant), {"monitors-for-lease": fake_gi.Variant("a(ssss)", [("DP-1", "VHD", "Virtual", "0")])})
         self.assertEqual(displays.global_properties(monitors[2:], layout, {}, fake_gi.Variant), {})
 
