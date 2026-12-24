@@ -233,7 +233,7 @@ bash tests/coverage.sh    # 100% required (see the script header on macOS)
 ```
 
 Standard library only. CI runs the tests on Python 3.9 and 3.13 and on bash 3.2, the macOS bash,
-and runs the app against real GNOME, KDE, sway and X11 compositors with no screen.
+and runs the app against real GNOME, Cinnamon, KDE, sway and X11 compositors with no screen.
 See [AGENTS.md](AGENTS.md) for the code layout and rules.
 
 ## License

@@ -91,6 +91,15 @@ class PassesTest(ProjectTest):
         self.assertNotIn("COVERAGE", variables)
         self.assertEqual(variables["PATH"], refused_path(self.root))
 
+    def test_the_shell_tests_stop_at_their_first_failure(self):
+        # One failure kills the mutant, and the rest of the file would only take time. Under the
+        # gate itself, this test already runs with the variable set
+        with mock.patch.dict(os.environ):
+            os.environ.pop("STOP_AT_FIRST_FAILURE", None)
+            variables = runner.environment(self.root)
+
+        self.assertEqual(variables["STOP_AT_FIRST_FAILURE"], "1")
+
     def test_the_commands_write_in_a_home_of_the_copy_not_the_real_one(self):
         folders = {name: f"/real/{name}" for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")}
         code = "import os, pathlib; pathlib.Path(os.path.expanduser('~/written')).write_text(repr(sorted(os.environ)))"
@@ -135,6 +144,27 @@ class PassesTest(ProjectTest):
 
         child = int((self.root / "child").read_text())
         self.assertTrue(wait_until_gone(child), "the command's child still runs")
+
+
+# Takes 300 MB of memory, in a process the command starts
+ALLOCATES = ["bash", "-c", '"$1" -c "bytearray(300 * 1024 * 1024)"', "bash", sys.executable]
+
+
+class MemoryLimitTest(ProjectTest):
+    def test_a_command_runs_under_two_gigabytes_of_data_memory(self):
+        self.assertEqual(
+            runner.memory_limited(["python3", "-m", "unittest"]),
+            ["bash", "-c", 'ulimit -d "$1"; shift; exec "$@"', "bash", "2097152", "python3", "-m", "unittest"],
+        )
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux counts the memory a process maps against the data limit")
+    def test_a_process_the_command_starts_fails_past_the_limit(self):
+        with mock.patch.object(runner, "MEMORY_LIMIT_KILOBYTES", 200 * 1024):
+            self.assertFalse(runner.passes(self.root, [ALLOCATES], None))
+
+    def test_a_command_within_the_limit_passes(self):
+        with mock.patch.object(runner, "MEMORY_LIMIT_KILOBYTES", 600 * 1024):
+            self.assertTrue(runner.passes(self.root, [ALLOCATES], None))
 
 
 def wait_until_gone(process_id):
@@ -280,27 +310,41 @@ class OutcomeTest(ProjectTest):
 
 
 class TimeoutsTest(unittest.TestCase):
-    COMMANDS = {"a.py": [["python"]], "b.py": [["python"]], "c.sh": [["bash", "c"]]}
+    # a.py and b.py share the whole suite, and each has a test file of its own
+    COMMANDS = {
+        "a.py": [["python", "test_a"], ["python", "suite"]],
+        "b.py": [["python", "test_b"], ["python", "suite"]],
+        "c.sh": [["bash", "c"]],
+    }
 
-    def test_the_unmutated_tests_run_once_per_command_set(self):
+    def test_each_unmutated_command_runs_once_and_a_path_gets_the_time_of_all_of_its_own(self):
+        # test_a takes 1 second, the suite 6, test_b 2 and the tests of c.sh 3
+        clock = [0, 1, 10, 16, 20, 22, 30, 33]
         with mock.patch.object(scope, "test_commands", side_effect=self.COMMANDS.get), mock.patch.object(
             runner, "passes", return_value=True
-        ) as passes, mock.patch("time.monotonic", side_effect=[0, 3, 10, 17]):
+        ) as passes, mock.patch("time.monotonic", side_effect=clock):
             limits = runner.timeouts(Path("folder"), ["a.py", "b.py", "c.sh"])
 
-        self.assertEqual(limits, {"a.py": 60, "b.py": 60, "c.sh": 70})
+        self.assertEqual(limits, {"a.py": 70, "b.py": 80, "c.sh": 60})
         self.assertEqual(
-            passes.call_args_list, [mock.call(Path("folder"), [["python"]], None), mock.call(Path("folder"), [["bash", "c"]], None)]
+            passes.call_args_list,
+            [
+                mock.call(Path("folder"), [["python", "test_a"]], None),
+                mock.call(Path("folder"), [["python", "suite"]], None),
+                mock.call(Path("folder"), [["python", "test_b"]], None),
+                mock.call(Path("folder"), [["bash", "c"]], None),
+            ],
         )
 
-    def test_failing_unmutated_tests_stop_everything(self):
+    def test_a_failing_unmutated_command_stops_everything(self):
         with mock.patch.object(scope, "test_commands", side_effect=self.COMMANDS.get), mock.patch.object(
-            runner, "passes", return_value=False
-        ):
+            runner, "passes", side_effect=[True, False]
+        ) as passes:
             with self.assertRaises(runner.BaselineFailure) as raised:
-                runner.timeouts(Path("folder"), ["a.py"])
+                runner.timeouts(Path("folder"), ["a.py", "b.py"])
 
         self.assertEqual(str(raised.exception), "a.py")
+        self.assertEqual(passes.call_count, 2, "nothing runs after the command that failed")
 
     def test_the_unmutated_tests_leave_the_copy_as_it_was(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -5,6 +5,8 @@
 # the call in $CALLS. System files live under $ROOT (the scripts' ROOT variable).
 #
 # COVERAGE=file records the executed lines (bash 4.1+, regular user): see shell_coverage.py.
+# STOP_AT_FIRST_FAILURE=1 ends the test file at its first failure, with status 1: the mutation gate
+# sets it, since one failure kills a mutant and the rest of the file would only take time.
 
 set -uo pipefail
 
@@ -121,6 +123,8 @@ record() {
     echo "FAIL  $description"
     FAILURES=$((FAILURES + 1))
     show_output
+
+    [[ "${STOP_AT_FIRST_FAILURE:-}" != 1 ]] || exit 1
 }
 
 # Output of the last run_script, shown under a failure

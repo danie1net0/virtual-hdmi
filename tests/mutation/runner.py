@@ -1,9 +1,9 @@
 """
 Runs the tests against every mutant, each in a copy of the project, and reports what survived.
 
-The unmutated tests run first, once per set of test commands: they must pass, and their time sets
-the limit of each mutant run. A mutant that does not even parse (bash -n, compile) is invalid and
-runs nothing.
+The unmutated tests run first, each test command once: they must pass, and their time sets the
+limit of each mutant run. A mutant that does not even parse (bash -n, compile) is invalid and runs
+nothing.
 
 The limit is measured with the tests running alone, while the mutants run several at once: on a
 machine with fewer processors free than the jobs (a container under a CPU quota, two CI jobs on one
@@ -46,6 +46,15 @@ LEFT_OUT = ("UPDATE_SNAPSHOTS", "COVERAGE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", 
 ROOT_COMMANDS = ("sudo", "doas", "pkexec")
 # The copy of the project that the others are made from and that no test runs in
 ORIGINAL = "original"
+# The data memory each process of a test command may take, 2 GB in kilobytes. A mutant can make a
+# test allocate without end: one of tests/shell/shell_coverage.py took 27 GB and the machine with it.
+# The tests need under 256 MB. The limit is on the data and not on the address space (ulimit -v),
+# which a program that starts one thread per processor reserves by the gigabyte on a large machine
+MEMORY_LIMIT_KILOBYTES = 2 * 1024 * 1024
+# What comes before a command to run it under a memory limit: the limit follows, then the command.
+# The processes the command starts inherit it. Where the system refuses the limit, the command
+# runs without one
+MEMORY_LIMITED = ("bash", "-c", 'ulimit -d "$1"; shift; exec "$@"', "bash")
 
 
 class BaselineFailure(Exception):
@@ -96,16 +105,26 @@ def environment(folder):
     variables["HOME"] = str(home(folder))
     variables["TMPDIR"] = str(temporary_folder(folder))
     variables["PATH"] = f"{refusing_folder(folder)}{os.pathsep}{variables.get('PATH', os.defpath)}"
+    # One failure kills a mutant: the rest of a shell test file would only take time (see
+    # tests/shell/lib.sh)
+    variables["STOP_AT_FIRST_FAILURE"] = "1"
     return variables
+
+
+def memory_limited(command):
+    """The command that runs command under the memory limit."""
+    return [*MEMORY_LIMITED, str(MEMORY_LIMIT_KILOBYTES), *command]
 
 
 def exit_code(command, folder, timeout):
     """
-    The exit code of command; after timeout, kills it with every process it started and raises
-    subprocess.TimeoutExpired. A shell test runs the script under test as a grandchild, which a
-    mutant can turn into an endless loop that would outlive the test.
+    The exit code of command, run under the memory limit; after timeout, kills it with every process
+    it started and raises subprocess.TimeoutExpired. A shell test runs the script under test as a
+    grandchild, which a mutant can turn into an endless loop that would outlive the test.
     """
-    with subprocess.Popen(command, cwd=folder, **QUIET, env=environment(folder), start_new_session=True) as process:
+    with subprocess.Popen(
+        memory_limited(command), cwd=folder, **QUIET, env=environment(folder), start_new_session=True
+    ) as process:
         try:
             return process.wait(timeout)
         except subprocess.TimeoutExpired:
@@ -242,24 +261,33 @@ def copy_back(source, path):
 
 
 def timeouts(folder, paths):
-    """The seconds a mutant of each path may take; raises BaselineFailure when the tests fail."""
-    limits = {}
-    seconds = {}
-    for path in paths:
-        commands = scope.test_commands(path)
-        key = repr(commands)
-        if key not in seconds:
-            seconds[key] = baseline_seconds(folder, commands, path)
-
-        limits[path] = max(MINIMUM_TIMEOUT_SECONDS, TIMEOUT_FACTOR * seconds[key])
-
-    return limits
+    """The seconds each test command of a mutant of each path may take: a multiple of what all its
+    commands take without any mutant. Raises BaselineFailure when one of them fails."""
+    commands_by_path = {path: [tuple(command) for command in scope.test_commands(path)] for path in paths}
+    seconds = baseline_seconds(folder, commands_by_path)
+    return {path: time_limit(seconds[command] for command in commands) for path, commands in commands_by_path.items()}
 
 
-def baseline_seconds(folder, commands, path):
+def time_limit(seconds):
+    """The seconds a test command of a mutant may take, from those its commands take unmutated."""
+    return max(MINIMUM_TIMEOUT_SECONDS, TIMEOUT_FACTOR * sum(seconds))
+
+
+def baseline_seconds(folder, commands_by_path):
+    """{command: the seconds it takes without any mutant} for the commands of {path: its commands}.
+    A command that tests several paths, as the whole Python suite, runs once, for the first of them."""
+    first_paths = {}
+    for path, commands in commands_by_path.items():
+        for command in commands:
+            first_paths.setdefault(command, path)
+
+    return {command: seconds_alone(folder, list(command), path) for command, path in first_paths.items()}
+
+
+def seconds_alone(folder, command, path):
     start = time.monotonic()
     with restored(folder):
-        if not passes(folder, commands, None):
+        if not passes(folder, [command], None):
             raise BaselineFailure(path)
 
     return time.monotonic() - start

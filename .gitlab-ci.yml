@@ -1,7 +1,7 @@
-# Tests on the oldest and newest supported Python and on bash 3.2 (the macOS bash), the app against
-# real compositors, coverage (100% required) and the mutation gate (no mutant may survive). Every
-# job runs on the webmaker-runner Docker runner (tag docker), so none spends GitLab CI minutes. A
-# version tag (vX.Y.Z) also creates its GitLab release from CHANGELOG.md.
+# Tests on the oldest supported Python and on bash 3.2 (the macOS bash), the app against real
+# compositors, coverage on the newest Python (100% required) and the mutation gate (no mutant may
+# survive). Every job runs on the webmaker-runner Docker runner (tag docker), so none spends GitLab
+# CI minutes. A version tag (vX.Y.Z) also creates its GitLab release from CHANGELOG.md.
 
 workflow:
   rules:
@@ -11,7 +11,13 @@ workflow:
     - if: $CI_COMMIT_BRANCH
     - if: $CI_COMMIT_TAG
 
+variables:
+  # Names the images of the compositors job. tests/test_compositors_image.py fails until it is
+  # the tag of tests/compositors/Dockerfile and install.sh as they are
+  COMPOSITORS_IMAGE_TAG: "79449507e24a"
+
 stages:
+  - image
   - test
   - mutation
   - release
@@ -25,11 +31,12 @@ stages:
     - useradd --create-home tester
     - chown -R tester "$CI_PROJECT_DIR"
 
-test:linux:
+# The oldest supported Python, and bash 5. The newest Python runs the same tests in the coverage
+# job.
+test:python-3.9:
   extends: .linux
-  parallel:
-    matrix:
-      - PYTHON: ["3.9", "3.13"]
+  variables:
+    PYTHON: "3.9"
   script:
     - su tester -c 'python3 --version && bash --version | head -n 1 && SKIP_MUTATION=1 bash tests/run.sh'
 
@@ -48,11 +55,42 @@ test:bash-3.2:
   script:
     - su tester -c 'bash --version | head -n 1 && SKIP_MUTATION=1 bash tests/run.sh'
 
-# The app against a real compositor with no screen, one job per session. The script installs the
-# packages as root, then runs the checks as a regular user.
-compositors:
+# One image per session of the compositors job, with what tests/compositors/install.sh installs for
+# it, in the project's registry. The runner keeps the image it has under a tag, so the tag changes
+# with what the image is built from (COMPOSITORS_IMAGE_TAG), and the pipeline that changes it builds
+# the images first. In any other pipeline of a branch or merge request the job waits to be started
+# by hand, for when the images are gone from the registry. kaniko builds with no privileged runner.
+compositors:image:
+  stage: image
+  image:
+    name: gcr.io/kaniko-project/executor:v1.23.2-debug
+    entrypoint: [""]
+  tags: [docker]
+  timeout: 20m
+  parallel: !reference [.compositors, parallel]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_COMMIT_TAG
+      when: never
+    - changes:
+        - tests/compositors/Dockerfile
+        - tests/compositors/install.sh
+    - when: manual
+      allow_failure: true
+  before_script:
+    - echo "{\"auths\":{\"$CI_REGISTRY\":{\"auth\":\"$(printf "%s:%s" "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')\"}}}" > /kaniko/.docker/config.json
+  script:
+    - >-
+      /kaniko/executor
+      --context "$CI_PROJECT_DIR/tests/compositors"
+      --dockerfile "$CI_PROJECT_DIR/tests/compositors/Dockerfile"
+      --build-arg "SESSION=$SESSION"
+      --destination "$CI_REGISTRY_IMAGE/compositors:$SESSION-$COMPOSITORS_IMAGE_TAG"
+
+# The app against a real compositor with no screen, one job per session. As root the script installs
+# what the session needs, which the image of the session has already, then runs the checks as a
+# regular user.
+.compositors:
   stage: test
-  image: debian:trixie-slim
   tags: [docker]
   timeout: 20m
   parallel:
@@ -61,12 +99,29 @@ compositors:
   script:
     - bash tests/compositors/run.sh "$SESSION"
 
-# Shell coverage needs bash 4.1+, so it runs on Linux.
+compositors:
+  extends: .compositors
+  image: $CI_REGISTRY_IMAGE/compositors:$SESSION-$COMPOSITORS_IMAGE_TAG
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "schedule"
+
+# The images keep the packages of the day they were built. The weekly schedule installs the
+# session on plain Debian, as every job did before the images, so a newer package that breaks the
+# app shows within a week.
+compositors:fresh:
+  extends: .compositors
+  image: debian:trixie-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+
+# Shell coverage needs bash 4.1+, so it runs on Linux. The only job on the newest Python: the tests
+# run here as in test:python-3.9, with coverage.py and bash's xtrace recording the lines.
 coverage:
   extends: .linux
   variables:
     PYTHON: "3.13"
   script:
+    - su tester -c 'python3 --version && bash --version | head -n 1'
     - su tester -c 'pip install --quiet --user coverage && bash tests/coverage.sh'
   coverage: '/^TOTAL\s.*\s(\d+(?:\.\d+)?)%$/'
 

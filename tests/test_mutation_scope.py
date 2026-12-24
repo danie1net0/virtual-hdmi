@@ -12,6 +12,7 @@ from tests.mutation import scope
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON = scope.python_sources(ROOT)
 SHELL = list(scope.SHELL_TESTS)
+WHOLE_SUITE = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "--failfast"]
 
 
 def completed(returncode=0, stdout=""):
@@ -55,12 +56,35 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(set(scope.SHELL_TESTS), scripts)
         self.assertEqual({test for listed in scope.SHELL_TESTS.values() for test in listed}, tests)
 
+    def test_every_python_source_has_its_test_file_listed(self):
+        self.assertEqual(list(scope.PYTHON_TESTS), PYTHON)
+        for source, tests in scope.PYTHON_TESTS.items():
+            with self.subTest(source=source):
+                self.assertEqual([test for test in tests if not (ROOT / test).is_file()], [])
+                self.assertNotEqual(tests, ())
+
 
 class TestCommandsTest(unittest.TestCase):
-    def test_python_runs_the_whole_suite_until_the_first_failure(self):
+    def test_python_runs_the_test_file_of_the_source_then_the_whole_suite(self):
         self.assertEqual(
             scope.test_commands("virtual_monitor/edid.py"),
-            [[sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "--failfast"]],
+            [[sys.executable, "-m", "unittest", "tests/test_edid.py", "--failfast"], WHOLE_SUITE],
+        )
+
+    def test_a_python_source_not_listed_runs_the_whole_suite_alone(self):
+        self.assertEqual(scope.test_commands("virtual_monitor/new.py"), [WHOLE_SUITE])
+
+    def test_every_listed_test_file_runs_in_the_order_listed(self):
+        with mock.patch.dict(scope.PYTHON_TESTS, {"a.py": ("tests/test_a.py", "tests/test_b.py")}):
+            commands = scope.test_commands("a.py")
+
+        self.assertEqual(
+            commands,
+            [
+                [sys.executable, "-m", "unittest", "tests/test_a.py", "--failfast"],
+                [sys.executable, "-m", "unittest", "tests/test_b.py", "--failfast"],
+                WHOLE_SUITE,
+            ],
         )
 
     def test_a_script_runs_its_shell_tests(self):

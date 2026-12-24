@@ -93,8 +93,11 @@ and a non-root user (on macOS use the container in the script header).
 Python 3.12 or later): it mutates the lines added or changed since `origin/master` (or
 `MUTATION_BASE`) and fails if any mutant survives: a mutant counts when it replaces one of those
 lines, so a whole command or statement does when one of its lines changed. Each mutant of a Python
-source runs the whole Python suite, and one of a script the shell tests that `SHELL_TESTS` in
-`tests/mutation/scope.py` lists for it (it must list every new script and shell test). A changed
+source runs the test file that `PYTHON_TESTS` in `tests/mutation/scope.py` lists for it and, if
+it passes that, the whole Python suite; one of a script runs the shell tests that `SHELL_TESTS`
+lists for it, each stopping at its first failure (the two must list every new source, script and
+shell test). Each process of the tests may take 2 GB of data memory, so a mutant that makes a test
+allocate without end is killed instead of taking the machine's memory. A changed
 test pulls in no code, and deleted lines have no mutants: what a test made weaker, a new mutation
 operator or a deletion lets survive shows only in the scheduled full run, so after changing a test
 run the gate on what it covers when that is small. Files given as arguments are mutated whole, and
@@ -104,17 +107,16 @@ mutant is not excluded: rewrite the code until it is gone. `SKIP_MUTATION=1 bash
 leaves the gate out. The gate refuses to run as root and puts `sudo`, `doas` and `pkexec` stubs that
 refuse first in the tests' `PATH`, so no mutant reaches the real system.
 
-`.gitlab-ci.yml` runs the tests on Python 3.9 and 3.13 and on bash 3.2 (the `bash:3.2` image),
-coverage on 3.13 and the mutation gate in two slices of up to 12 hours (`MUTATION_SHARD`, each with
-`MUTATION_JOBS` set to the processors the job may use; only a new or rewritten script takes hours), for every push and MR. A
-branch is checked from where it left `master`, a push to `master` only for what it adds, and a
-weekly pipeline schedule (Sundays at 03:00, São Paulo time) mutates every file in `mutation:all`:
-four slices of up to 12 hours each.
+`.gitlab-ci.yml` runs the tests on Python 3.9 and on bash 3.2 (the `bash:3.2` image), coverage on
+Python 3.13 (the only run on it) and the mutation gate in two slices of up to 12 hours
+(`MUTATION_SHARD`, each with `MUTATION_JOBS` set to the processors the job may use; only a new or
+rewritten script takes hours), for every push and MR. A branch is checked from where it left
+`master`, a push to `master` only for what it adds, and a weekly pipeline schedule (Sundays at
+03:00, São Paulo time) mutates every file in `mutation:all`: four slices of up to 12 hours each.
 Every job runs on the Docker runner (tag `docker`; the test jobs as a non-root user, and
-`compositors` drops to one after installing packages), so none spends GitLab CI minutes; no job runs
-on macOS, so `tests/test_shell_portability.py` checks for the GNU-only options and bash 4 features
-it lists.
-A `vX.Y.Z` tag also runs the `release` job (Docker runner), which creates the GitLab release.
+`compositors` drops to one before the checks), so none spends GitLab CI minutes; no job runs on
+macOS, so `tests/test_shell_portability.py` checks for the GNU-only options and bash 4 features it
+lists. A `vX.Y.Z` tag also runs the `release` job (Docker runner), which creates the GitLab release.
 
 `bash tests/compositors/run.sh SESSION` runs the app against a real compositor with no screen, in a
 Debian 13 container: `x11` (Xorg with the dummy driver), `gnome` (Mutter nested on Xvfb),
@@ -128,6 +130,16 @@ that `--scale 1.75` takes the whole scale 2 and says so (KWin's and sway's outpu
 each); CI runs every session in the `compositors` job. Run it after
 changing a backend in `displays.py`; the header has the `docker run` line. COSMIC and the output off and on of
 `set-edid.sh` stay out: Debian has no COSMIC, and the reconnect needs a DRM device.
+
+`tests/compositors/install.sh` installs what a session needs (packages, configuration, the user
+who runs the checks), and `run.sh` runs it first. In CI each session runs on an image that has it
+installed already, built from `tests/compositors/Dockerfile` by the `compositors:image` job and
+kept in the project's registry, so the job installs nothing. The runner keeps the image it has
+under a tag, so the tag is `COMPOSITORS_IMAGE_TAG` in `.gitlab-ci.yml`, which
+`tests/test_compositors_image.py` ties to the two files: after changing either, set the tag the
+test gives, and the pipeline builds the images again. The images keep the packages of the day they
+were built (change the date in the Dockerfile to take newer ones); the weekly schedule runs the
+sessions on plain Debian with the packages of the day (`compositors:fresh`).
 
 `bash tests/boot/run.sh IMAGE [aarch64|x86_64]` is the real boot test, by hand on macOS with QEMU:
 it runs `install-edid.sh` in a distribution's cloud image, reboots and checks the EDID the kernel

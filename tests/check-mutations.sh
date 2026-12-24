@@ -11,7 +11,10 @@
 # take the whole machine). A mutant that timed out among the others runs again alone, and counts as
 # timed out only if it does so again. Needs Python 3.12 or later: before it, the code inside
 # f-strings has wrong positions. It refuses to run as root, and in the PATH of the tests sudo, doas
-# and pkexec refuse to run anything: a mutant could run a system script on the real system.
+# and pkexec refuse to run anything: a mutant could run a system script on the real system. Each
+# process of the tests may take 2 GB of data memory (ulimit -d): a mutant can make a test allocate
+# without end. A shell test file stops at its first failure (STOP_AT_FIRST_FAILURE in
+# tests/shell/lib.sh).
 
 set -euo pipefail
 CDPATH= cd -- "$(dirname "$0")/.." > /dev/null

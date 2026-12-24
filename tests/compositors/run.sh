@@ -23,8 +23,10 @@
 #
 # Usage, in a Debian 13 container (CI runs every session):
 #   docker run --rm -v "$PWD:/project:ro" debian:trixie-slim bash /project/tests/compositors/run.sh SESSION
-# As root it installs the packages of SESSION and runs itself again as the user tester. It refuses
-# to run outside a container, since it changes the system and starts a session of its own.
+# As root it installs what SESSION needs (tests/compositors/install.sh, which does nothing in the
+# image of the session that tests/compositors/Dockerfile builds) and runs itself again as the user
+# tester. It refuses to run outside a container, since it changes the system and starts a session
+# of its own.
 #
 # Not covered: COSMIC, which Debian does not package, and the output off and on of
 # scripts/set-edid.sh, which needs a DRM device (tests/boot/run.sh has one).
@@ -52,7 +54,7 @@ usage() {
 }
 
 inside_container() {
-    [[ -f /.dockerenv || -f /run/.containerenv ]]
+    [[ -f /.dockerenv || -f /run/.containerenv || -n "${container:-}" ]]
 }
 
 expected_backend() {
@@ -65,72 +67,9 @@ expected_backend() {
     esac
 }
 
-xorg_packages() {
-    echo "xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils"
-}
-
-packages() {
-    case "$SESSION" in
-        x11) echo "python3 $(xorg_packages)" ;;
-        gnome) echo "python3 python3-gi gir1.2-glib-2.0 dbus mutter xvfb libglib2.0-bin" ;;
-        cinnamon) echo "python3 python3-gi gir1.2-glib-2.0 dbus muffin cinnamon-settings-daemon libglib2.0-bin $(xorg_packages)" ;;
-        kde) echo "python3 dbus kwin-wayland libkscreen-bin qt6-wayland wlr-randr" ;;
-        sway) echo "python3 sway wlr-randr xwayland x11-xserver-utils libkscreen-bin qt6-wayland" ;;
-    esac
-}
-
-# The dummy driver has no EDID, so the monitor ranges let it offer its whole list of modes
-prepare_x11() {
-    mkdir -p /etc/X11/xorg.conf.d
-    cat > /etc/X11/xorg.conf.d/10-dummy.conf <<'EOF'
-Section "Device"
-    Identifier "dummy"
-    Driver "dummy"
-    VideoRam 256000
-EndSection
-Section "Monitor"
-    Identifier "monitor"
-    HorizSync 5.0 - 1000.0
-    VertRefresh 5.0 - 200.0
-EndSection
-Section "Screen"
-    Identifier "screen"
-    Device "dummy"
-    Monitor "monitor"
-    DefaultDepth 24
-    SubSection "Display"
-        Depth 24
-        Virtual 3840 2160
-    EndSubSection
-EndSection
-EOF
-}
-
-prepare_gnome() {
-    :
-}
-
-prepare_cinnamon() {
-    prepare_x11
-}
-
-# kwin_wayland has file capabilities, which a container without them refuses to run; a copy has none
-prepare_kde() {
-    cp /usr/bin/kwin_wayland /usr/local/bin/kwin_wayland
-}
-
-prepare_sway() {
-    :
-}
-
-# A mirror that fails once is tried again, so it does not turn the pipeline red
-prepare_system() {
-    apt-get -o Acquire::Retries=3 update -qq
-    # shellcheck disable=SC2046
-    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -qq -y --no-install-recommends $(packages) > /dev/null
-    "prepare_$SESSION"
-
-    id tester > /dev/null 2>&1 || useradd --create-home tester
+# Root installs what the session needs and hands over to tester, who runs the checks
+run_as_tester() {
+    bash "$(dirname "$SCRIPT")/install.sh" "$SESSION"
     exec su tester -c "bash '$SCRIPT' '$SESSION'"
 }
 
@@ -445,7 +384,7 @@ case "$SESSION" in
 esac
 
 inside_container || fail "run it in a container, as the header says: it changes the system"
-[[ "$(id -u)" -ne 0 ]] || prepare_system
+[[ "$(id -u)" -ne 0 ]] || run_as_tester
 
 XDG_RUNTIME_DIR="$(mktemp -d)"
 export XDG_RUNTIME_DIR

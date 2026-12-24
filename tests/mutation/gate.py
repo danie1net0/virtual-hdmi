@@ -21,7 +21,7 @@ GENERATORS = {".py": python_mutants.mutants, ".sh": shell_mutants.mutants}
 SHARD = re.compile(r"(?P<index>\d+)/(?P<total>\d+)")
 # The CPU quota of the process's cgroup (v2): microseconds it may run in each period, or max
 CPU_QUOTA = Path("/sys/fs/cgroup/cpu.max")
-# Mutants tested at once without MUTATION_JOBS. Each one runs the whole suite in its own copy of the
+# Mutants tested at once without MUTATION_JOBS. Each one runs its tests in its own copy of the
 # project: one per processor takes the whole machine, and with other sessions or builds running it
 # runs out of processors and memory. Two, as the mutation runs of the other projects here.
 MAXIMUM_DEFAULT_JOBS = 2
