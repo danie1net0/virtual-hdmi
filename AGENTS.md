@@ -112,11 +112,11 @@ Python 3.13 (the only run on it) and the mutation gate in two slices of up to 12
 (`MUTATION_SHARD`, each with `MUTATION_JOBS` set to the processors the job may use; only a new or
 rewritten script takes hours), for every push and MR. A branch is checked from where it left
 `master`, a push to `master` only for what it adds, and a weekly pipeline schedule (Sundays at
-03:00, São Paulo time) mutates every file in `mutation:all`: four slices of up to 12 hours each.
-Every job runs on the Docker runner (tag `docker`; the test jobs as a non-root user, and
+04:00, São Paulo time) mutates every file in `mutation:all`: four slices of up to 12 hours each.
+Every job runs on the ryzen Docker runner (tag `ryzen`; the test jobs as a non-root user, and
 `compositors` drops to one before the checks), so none spends GitLab CI minutes; no job runs on
 macOS, so `tests/test_shell_portability.py` checks for the GNU-only options and bash 4 features it
-lists. A `vX.Y.Z` tag also runs the `release` job (Docker runner), which creates the GitLab release.
+lists. A `vX.Y.Z` tag also runs the `release` job (same runner), which creates the GitLab release.
 
 `bash tests/compositors/run.sh SESSION` runs the app against a real compositor with no screen, in a
 Debian 13 container: `x11` (Xorg with the dummy driver), `gnome` (Mutter nested on Xvfb),
