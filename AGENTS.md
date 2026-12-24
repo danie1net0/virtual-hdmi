@@ -109,10 +109,11 @@ refuse first in the tests' `PATH`, so no mutant reaches the real system.
 
 `.gitlab-ci.yml` runs the tests on Python 3.9 and on bash 3.2 (the `bash:3.2` image), coverage on
 Python 3.13 (the only run on it) and the mutation gate in two slices of up to 12 hours
-(`MUTATION_SHARD`, each with `MUTATION_JOBS` set to the processors the job may use; only a new or
-rewritten script takes hours), for every push and MR. A branch is checked from where it left
-`master`, a push to `master` only for what it adds, and a weekly pipeline schedule (Sundays at
-04:00, São Paulo time) mutates every file in `mutation:all`: four slices of up to 12 hours each.
+(`MUTATION_SHARD`, each with `MUTATION_JOBS` set to the job's share of the processors of the
+runner, which runs `RUNNER_CONCURRENT_JOBS` jobs at once; only a new or rewritten script takes
+hours), for every push and MR. A branch is checked from where it left `master`, a push to `master`
+only for what it adds, and a weekly pipeline schedule (Sundays at 04:00, São Paulo time) mutates
+every file in `mutation:all`: four slices of up to 12 hours each.
 Every job runs on the ryzen Docker runner (tag `ryzen`; the test jobs as a non-root user, and
 `compositors` drops to one before the checks), so none spends GitLab CI minutes; no job runs on
 macOS, so `tests/test_shell_portability.py` checks for the GNU-only options and bash 4 features it

@@ -106,6 +106,29 @@ class UsableProcessorsTest(unittest.TestCase):
         self.assertEqual(gate.usable_processors.__defaults__, (gate.CPU_QUOTA, os))
 
 
+class ProcessorsPerJobTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.quota_file = Path(temporary.name) / "cpu.max"
+
+    def test_a_job_alone_gets_every_usable_processor(self):
+        self.assertEqual(gate.processors_per_job(1, self.quota_file, operating_system(16, affinity=16)), 16)
+
+    def test_each_of_three_jobs_gets_a_third_and_the_rest_is_left_out(self):
+        self.assertEqual(gate.processors_per_job(3, self.quota_file, operating_system(16, affinity=16)), 5)
+
+    def test_the_share_is_of_the_processors_the_job_may_use(self):
+        self.quota_file.write_text("600000 100000\n")
+        self.assertEqual(gate.processors_per_job(3, self.quota_file, operating_system(16)), 2)
+
+    def test_at_least_one_with_more_jobs_than_processors(self):
+        self.assertEqual(gate.processors_per_job(3, self.quota_file, operating_system(16, affinity=2)), 1)
+
+    def test_reads_the_cgroup_of_this_system(self):
+        self.assertEqual(gate.processors_per_job.__defaults__, (gate.CPU_QUOTA, os))
+
+
 class DefaultJobsTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

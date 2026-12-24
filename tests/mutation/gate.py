@@ -47,6 +47,15 @@ def usable_processors(quota_file=CPU_QUOTA, operating_system=os):
     return max(1, min(limits))
 
 
+def processors_per_job(jobs_at_once, quota_file=CPU_QUOTA, operating_system=os):
+    """
+    The processors one job may keep busy where jobs_at_once run at the same time, at least one: its
+    share of usable_processors. A CI runner with no CPU limit shows every processor of the machine
+    to each job it runs, so three jobs of sixteen mutants each would share sixteen processors.
+    """
+    return max(1, usable_processors(quota_file, operating_system) // jobs_at_once)
+
+
 def default_jobs(quota_file=CPU_QUOTA, operating_system=os):
     """The mutants tested at once without MUTATION_JOBS: MAXIMUM_DEFAULT_JOBS, or fewer when the gate
     may use fewer processors (usable_processors)."""

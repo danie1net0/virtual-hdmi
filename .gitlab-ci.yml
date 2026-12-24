@@ -15,6 +15,8 @@ variables:
   # Names the images of the compositors job. tests/test_compositors_image.py fails until it is
   # the tag of tests/compositors/Dockerfile and install.sh as they are
   COMPOSITORS_IMAGE_TAG: "79449507e24a"
+  # The jobs the runner runs at the same time: concurrent in its config.toml, which no job can read
+  RUNNER_CONCURRENT_JOBS: "3"
 
 stages:
   - image
@@ -130,8 +132,9 @@ coverage:
 # branch checks only what it adds, so a survivor that one push leaves is not reported again by the
 # next: a pipeline schedule (CI/CD > Schedules) mutates every file in mutation:all, which takes
 # hours, hence more slices and a longer limit. The image lacks git, which the gate needs to find the
-# changes. The runner is a machine for CI only, so each slice tests as many mutants at once as it has
-# processors, not the gate's default of two.
+# changes. The runner shows every processor of its machine to each of the RUNNER_CONCURRENT_JOBS
+# jobs it runs at once, so each slice tests as many mutants at once as its share of the processors,
+# not the gate's default of two.
 .mutation:
   extends: .linux
   stage: mutation
@@ -153,7 +156,7 @@ coverage:
       esac
     # GitLab counts the slices from one and the gate from zero
     - export MUTATION_SHARD="$((CI_NODE_INDEX - 1))/$CI_NODE_TOTAL"
-    - export MUTATION_JOBS="$(python3 -B -c 'from tests.mutation.gate import usable_processors; print(usable_processors())')"
+    - export MUTATION_JOBS="$(python3 -B -c "from tests.mutation.gate import processors_per_job; print(processors_per_job($RUNNER_CONCURRENT_JOBS))")"
     - su tester -c "MUTATION_BASE=$MUTATION_BASE MUTATION_SCOPE=$MUTATION_SCOPE MUTATION_SHARD=$MUTATION_SHARD MUTATION_JOBS=$MUTATION_JOBS bash tests/check-mutations.sh"
 
 # Minutes for most pushes, but a script that is new or rewritten takes hours (install-edid.sh has over
