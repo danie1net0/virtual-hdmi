@@ -15,7 +15,10 @@
 
 <br>
 
-<img src="assets/readme-preview.png" alt="A janela do app: status, a lista de resoluções com 1920×1080 selecionada, a chave Lembrar escolha e a seção EDID" width="380">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/demo-still.webp">
+  <img src="assets/demo.webp" alt="O app troca uma área de trabalho GNOME de 1600×900 para uma ultrawide de 1600×680, para 1180×820, de um tablet, e volta, perguntando a cada troca se é para manter a resolução" width="720">
+</picture>
 
 </div>
 

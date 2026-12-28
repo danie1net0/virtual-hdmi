@@ -15,7 +15,10 @@
 
 <br>
 
-<img src="assets/readme-preview.png" alt="The app window: status, the resolution list with 1920×1080 selected, the Remember choice switch and the EDID section" width="380">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/demo-still.webp">
+  <img src="assets/demo.webp" alt="The app switching a GNOME desktop from 1600×900 to an ultrawide 1600×680, to a tablet's 1180×820 and back, asking each time whether to keep the resolution" width="720">
+</picture>
 
 </div>
 

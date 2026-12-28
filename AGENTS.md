@@ -53,8 +53,12 @@ modules) are notes, not defaults.
   `add_mode`, and `--restore` adds it again at login. A virtual machine's driver reads no new EDID
   while it runs, so there (`at_boot`) a backend that adds modes adds it, and with any other the size
   is installed for the next boot (`boot_size_command`).
-- `assets/`: app icon, README banners and screenshot, GitHub social preview (SVG source and the
-  1280×640 PNG uploaded in Settings) and the GitLab project avatar.
+- `site/`: the project page (GitLab Pages), plain HTML and CSS in English (`index.html`) and
+  Portuguese (`pt-BR/`), with Cantarell reduced to Latin characters. `site/assets` links to
+  `assets/`. `python3 -m http.server --directory site` shows it.
+- `assets/`: app icon, README banners, demo of the app (`demo.webp`, animated, and
+  `demo-still.webp`, its first frame, for readers who ask for less motion), GitHub social preview
+  (SVG source and the 1280×640 PNG uploaded in Settings) and the GitLab project avatar.
 - `install.sh`: per-user install of app, icon, launcher and the `~/.local/bin/virtual-monitor`
   command (`--dev`, `--dest-dir`, `--skip-check`, `--uninstall`), with the launcher from
   `data/virtual-monitor.desktop`.
@@ -79,6 +83,8 @@ modules) are notes, not defaults.
   clauses and small functions. `tests/test_flow_rules.py` checks it.
 - `README.md` (English, default) and `README.pt-BR.md` (Portuguese) say the same thing; change both together.
   Keep them short: details live in `--help`, the script headers and this file.
+- The two pages of `site/` have the same elements and commands, and every command is in the README
+  (`tests/test_site.py` checks it).
 
 ## Tests
 
@@ -117,7 +123,9 @@ every file in `mutation:all`: four slices of up to 12 hours each.
 Every job runs on the ryzen Docker runner (tag `ryzen`; the test jobs as a non-root user, and
 `compositors` drops to one before the checks), so none spends GitLab CI minutes; no job runs on
 macOS, so `tests/test_shell_portability.py` checks for the GNU-only options and bash 4 features it
-lists. A `vX.Y.Z` tag also runs the `release` job (same runner), which creates the GitLab release.
+lists. A `vX.Y.Z` tag also runs the `release` job (same runner), which creates the GitLab release. A
+push to `master` that changes `site/` or `assets/` runs the `pages` job, which publishes the project
+page.
 
 `bash tests/compositors/run.sh SESSION` runs the app against a real compositor with no screen, in a
 Debian 13 container: `x11` (Xorg with the dummy driver), `gnome` (Mutter nested on Xvfb),

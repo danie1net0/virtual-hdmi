@@ -202,13 +202,15 @@ class ModuleTest(unittest.TestCase):
         self.assertIn(f'APPLICATION_ID="{window_module.APPLICATION_ID}"', install)
         self.assertIn('LAUNCHER="$DATA/applications/$APPLICATION_ID.desktop"', install)
 
-    def test_install_and_readmes_ask_for_the_libadwaita_the_window_needs(self):
+    def test_install_readmes_and_pages_ask_for_the_libadwaita_the_window_needs(self):
         version = window_module.ADWAITA_MINOR_VERSION
         install = (ROOT / "install.sh").read_text()
         self.assertIn(f"Adw.get_minor_version() < {version})", install)
         self.assertIn(f"libadwaita 1.{version} or newer", install)
         self.assertIn(f"libadwaita 1.{version} or newer", (ROOT / "README.md").read_text())
         self.assertIn(f"libadwaita 1.{version} ou mais nova", (ROOT / "README.pt-BR.md").read_text())
+        self.assertIn(f"libadwaita 1.{version} or newer", (ROOT / "site/index.html").read_text())
+        self.assertIn(f"libadwaita 1.{version} ou mais nova", (ROOT / "site/pt-BR/index.html").read_text())
 
     def test_countdown_text(self):
         self.assertEqual(window_module.countdown_text(15), "Going back to the previous resolution in 15 s.")

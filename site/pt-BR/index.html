@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Virtual Monitor: um dummy plug HDMI por software para Linux</title>
+    <meta name="description" content="Dê a uma máquina Linux sem tela um monitor virtual com as resoluções que você escolher, sem dummy plug HDMI. Para VNC, RDP e Jump Desktop, no GNOME, KDE, XFCE, sway e outros.">
+    <link rel="canonical" href="https://danie1net0.gitlab.io/virtual-hdmi/pt-BR/">
+    <link rel="alternate" hreflang="en" href="https://danie1net0.gitlab.io/virtual-hdmi/">
+    <link rel="alternate" hreflang="pt-BR" href="https://danie1net0.gitlab.io/virtual-hdmi/pt-BR/">
+    <link rel="alternate" hreflang="x-default" href="https://danie1net0.gitlab.io/virtual-hdmi/">
+    <meta property="og:title" content="Virtual Monitor: um dummy plug HDMI por software para Linux">
+    <meta property="og:description" content="Uma máquina Linux sem tela, com as resoluções que você escolher e sem dummy plug.">
+    <meta property="og:image" content="https://danie1net0.gitlab.io/virtual-hdmi/assets/social-preview.png">
+    <meta property="og:url" content="https://danie1net0.gitlab.io/virtual-hdmi/pt-BR/">
+    <meta property="og:type" content="website">
+    <link rel="icon" href="../assets/virtual-monitor.png">
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+    <header class="scene">
+        <div class="sun"></div>
+        <div class="ground"></div>
+        <nav class="bar">
+            <a class="name" href="./">Virtual Monitor</a>
+            <a href="../" hreflang="en" lang="en">English</a>
+        </nav>
+        <div class="hero">
+            <div class="pitch">
+                <h1>Seu Linux acha que tem um monitor</h1>
+                <p>O Virtual Monitor é um dummy plug HDMI feito de software. Uma máquina sem tela ganha uma área de trabalho completa, na resolução que você escolher, para VNC, RDP ou Jump Desktop.</p>
+                <pre><code>curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/get.sh | bash</code></pre>
+                <p class="more">Gratuito, licença MIT. <a href="#setup">Veja a configuração inteira</a> ou <a href="https://gitlab.com/danie1net0/virtual-hdmi">leia o código no GitLab</a>.</p>
+            </div>
+            <picture class="monitor">
+                <source media="(prefers-reduced-motion: reduce)" srcset="../assets/demo-still.webp">
+                <img src="../assets/demo.webp" width="1440" height="1032" alt="O app troca uma área de trabalho GNOME de 1600×900 para uma ultrawide de 1600×680, para 1180×820, de um tablet, e volta. Depois de cada troca, pergunta se é para manter a resolução.">
+            </picture>
+        </div>
+    </header>
+
+    <main>
+        <section id="why">
+            <h2>Por que o acesso remoto abre minúsculo, ou nem abre</h2>
+            <p>O monitor informa à placa de vídeo quais resoluções aceita, num pequeno bloco de dados chamado EDID. Sem monitor ligado, ninguém envia esse bloco. A placa não sabe o que desenhar, e o VNC e o RDP recebem uma tela minúscula, ou nenhuma.</p>
+            <p>Acontece com mini PCs, placas como a Raspberry Pi, servidores guardados num armário e notebooks com a tampa fechada. O Virtual Monitor põe um EDID no kernel do Linux, e uma saída de vídeo livre parece ligada a um monitor.</p>
+        </section>
+
+        <section id="compare">
+            <h2>Dummy plug ou Virtual Monitor</h2>
+            <div class="scroll" tabindex="0">
+                <table>
+                    <thead>
+                        <tr><td></td><th scope="col">Dummy plug HDMI</th><th scope="col">Virtual Monitor</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><th scope="row">O que precisa</th><td>Um adaptador para cada máquina</td><td>Uma instalação, sudo e uma reinicialização</td></tr>
+                        <tr><th scope="row">Resoluções</th><td>A lista fixa que veio no adaptador</td><td>As que você escolher, inclusive ultrawide e de tablet</td></tr>
+                        <tr><th scope="row">Um tamanho novo depois</th><td>Outro adaptador, se algum tiver</td><td>Um comando, sem reiniciar na maioria dos drivers</td></tr>
+                        <tr><th scope="row">Sistemas</th><td>Qualquer um</td><td>Linux com GTK 4 e libadwaita 1.5 ou mais nova</td></tr>
+                        <tr><th scope="row">Quando falha</th><td>Raramente: para a placa, é um monitor</td><td>Quando o driver de vídeo ignora o EDID do kernel. Aí o caminho é o adaptador</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="setup">
+            <h2>Configure por SSH em três passos</h2>
+            <ol class="steps">
+                <li>
+                    <div>
+                        <h3>Instale as dependências</h3>
+                        <p>No Debian, Ubuntu, Pop!_OS ou Armbian. O README tem as linhas para <a href="https://gitlab.com/danie1net0/virtual-hdmi/-/blob/master/README.pt-BR.md">Fedora e Arch</a>.</p>
+                    </div>
+                    <pre><code>sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1</code></pre>
+                </li>
+                <li>
+                    <div>
+                        <h3>Instale o app</h3>
+                        <p>Ele vai para a pasta do seu usuário, sem sudo. Rode a mesma linha para atualizar.</p>
+                    </div>
+                    <pre><code>curl -fsSL https://gitlab.com/danie1net0/virtual-hdmi/-/raw/master/get.sh | bash</code></pre>
+                </li>
+                <li>
+                    <div>
+                        <h3>Ligue o monitor</h3>
+                        <p>Uma vez por máquina: ponha o EDID no boot, abra a área de trabalho no boot sem ninguém ali para entrar com a senha, e reinicie.</p>
+                    </div>
+                    <pre><code>virtual-monitor --install-edid
+virtual-monitor --auto-login
+sudo reboot</code></pre>
+                </li>
+            </ol>
+            <p>Depois, conecte com a sua ferramenta de acesso remoto e escolha uma resolução no app, ou digite qualquer outro tamanho:</p>
+            <pre><code>virtual-monitor --size 2880x1800</code></pre>
+        </section>
+
+        <section id="systems">
+            <h2>Onde funciona</h2>
+            <h3>Áreas de trabalho</h3>
+            <p>GNOME, KDE Plasma, Cinnamon, COSMIC, sway, Hyprland, niri e X11 com XFCE, MATE ou i3.</p>
+            <h3>Formas de boot</h3>
+            <p>GRUB, systemd-boot, kernelstub, UKI, U-Boot com <code>extlinux.conf</code>, Raspberry Pi e Armbian.</p>
+            <h3>Login automático</h3>
+            <p>GDM, SDDM, LightDM e greetd.</p>
+        </section>
+
+        <section id="questions">
+            <h2>Perguntas</h2>
+            <details>
+                <summary>Funciona no Wayland?</summary>
+                <p>Sim. O EDID fica no kernel, abaixo do Wayland e do X11. O app então troca a resolução pela interface da própria área de trabalho.</p>
+            </details>
+            <details>
+                <summary>Funciona com placas NVIDIA?</summary>
+                <p>Sim, com os módulos abertos do kernel e <code>nvidia-drm.modeset=1</code>. Nelas, um tamanho fora da lista exige reiniciar.</p>
+            </details>
+            <details>
+                <summary>Funciona em máquina virtual?</summary>
+                <p>Uma máquina virtual já tem tela sem monitor. Instale o app e use <code>--size</code> para um tamanho que o hipervisor não oferece. No X11, no sway e no Hyprland ele vale na hora; nos outros, depois de reiniciar.</p>
+            </details>
+            <details>
+                <summary>E se eu escolher uma resolução que fica sem imagem?</summary>
+                <p>Espere. Se você não apertar Keep em 15 segundos, a resolução anterior volta.</p>
+            </details>
+            <details>
+                <summary>O login automático é seguro?</summary>
+                <p>Quem estiver na frente da máquina abre a área de trabalho sem senha. O acesso remoto continua com a dele. <code>virtual-monitor --auto-login off</code> desfaz.</p>
+            </details>
+            <details>
+                <summary>Como desfaço?</summary>
+                <p>A configuração guarda uma cópia de cada arquivo de boot que altera, com final <code>.before-edid</code>. O README explica <a href="https://gitlab.com/danie1net0/virtual-hdmi/-/blob/master/README.pt-BR.md">como desfazer e remover o app</a>.</p>
+            </details>
+        </section>
+    </main>
+
+    <footer class="foot">
+        <p>O Virtual Monitor é código aberto, no <a href="https://gitlab.com/danie1net0/virtual-hdmi">GitLab</a>, com um espelho no <a href="https://github.com/danie1net0/virtual-hdmi">GitHub</a>. Achou um problema? <a href="https://gitlab.com/danie1net0/virtual-hdmi/-/issues">Abra uma issue</a>.</p>
+    </footer>
+</body>
+</html>

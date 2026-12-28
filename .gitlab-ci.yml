@@ -1,7 +1,8 @@
 # Tests on the oldest supported Python and on bash 3.2 (the macOS bash), the app against real
 # compositors, coverage on the newest Python (100% required) and the mutation gate (no mutant may
 # survive). Every job runs on the ryzen Docker runner (tag ryzen), so none spends GitLab CI
-# minutes. A version tag (vX.Y.Z) also creates its GitLab release from CHANGELOG.md.
+# minutes. A version tag (vX.Y.Z) also creates its GitLab release from CHANGELOG.md, and a change to
+# the project page publishes it.
 
 workflow:
   rules:
@@ -177,6 +178,25 @@ mutation:all:
   parallel: 4
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
+
+# The project page, on GitLab Pages, when it changes on the default branch. site/assets is a link to
+# assets/, so the copy follows links; tests/test_site.py runs the same copy.
+pages:
+  stage: release
+  image: python:3.13-slim
+  tags: [ryzen]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - site/**/*
+        - assets/**/*
+  script:
+    - cp -RL site public
+  artifacts:
+    paths:
+      - public
 
 # The release notes are the CHANGELOG.md section of the tag; tests/test_release.py runs the same awk.
 release:
