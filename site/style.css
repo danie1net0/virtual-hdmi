@@ -1,4 +1,4 @@
-/* The scene of the app's icon: its sky, ridges and sun by day, the same by night in dark mode */
+/* The scene of the app's icon: its sky, ridges and sun by day; by night, with a moon, in dark mode */
 :root {
     color-scheme: light dark;
     --sky: #7fe0ff;
@@ -169,6 +169,15 @@ main,
     width: calc(4 * var(--pixel));
     aspect-ratio: 1;
     background: var(--light);
+    -webkit-mask: url("sun.svg") 0 0 / 100% 100%;
+    mask: url("sun.svg") 0 0 / 100% 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+    .sun {
+        -webkit-mask-image: url("moon.svg");
+        mask-image: url("moon.svg");
+    }
 }
 
 .bar {
