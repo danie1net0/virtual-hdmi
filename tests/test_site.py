@@ -1,4 +1,4 @@
-"""The project page in site/: both languages say the same, no link is broken and CI publishes all of it."""
+"""The project page in site/: both languages say the same, links to it and in it work and CI publishes all of it."""
 
 import re
 import subprocess
@@ -104,6 +104,13 @@ class CommandsTest(unittest.TestCase):
         for command in Page(ENGLISH).commands:
             with self.subTest(command=command):
                 self.assertIn(command, readme)
+
+
+class ReadmeLinksTest(unittest.TestCase):
+    def test_each_readme_links_to_the_page_in_its_language(self):
+        for name, address in (("README.md", ADDRESS), ("README.pt-BR.md", f"{ADDRESS}pt-BR/")):
+            with self.subTest(readme=name):
+                self.assertEqual(Page(ROOT / name).addresses, [address])
 
 
 class PublishedFilesTest(unittest.TestCase):

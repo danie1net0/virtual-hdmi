@@ -83,8 +83,8 @@ modules) are notes, not defaults.
   clauses and small functions. `tests/test_flow_rules.py` checks it.
 - `README.md` (English, default) and `README.pt-BR.md` (Portuguese) say the same thing; change both together.
   Keep them short: details live in `--help`, the script headers and this file.
-- The two pages of `site/` have the same elements and commands, and every command is in the README
-  (`tests/test_site.py` checks it).
+- The two pages of `site/` have the same elements and commands, every command is in the README, and
+  each README links to the page in its language (`tests/test_site.py` checks it).
 
 ## Tests
 

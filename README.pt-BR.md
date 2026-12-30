@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licença-MIT-F2C94C?style=for-the-badge" alt="Licença MIT"></a>
 </p>
 
-<sub><a href="README.md">🇺🇸 English</a> · <b>🇧🇷 Português</b></sub>
+<sub><a href="https://danie1net0.gitlab.io/virtual-hdmi/pt-BR/">🌐 Site</a> · <a href="README.md">🇺🇸 English</a> · <b>🇧🇷 Português</b></sub>
 
 <br>
 
