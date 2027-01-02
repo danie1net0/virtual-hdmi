@@ -1,7 +1,7 @@
 # Changelog
 
-Each `## vX.Y.Z` section becomes the GitLab release of that tag: CI creates the release from it when
-the tag is pushed. Pin a version with `VERSION=vX.Y.Z` (see `get.sh`).
+Each `## vX.Y.Z` section becomes the release of that tag, on GitLab and on GitHub: the CI of each
+one creates it when the tag is pushed. Pin a version with `VERSION=vX.Y.Z` (see `get.sh`).
 
 ## v0.9.0 (2026-12-14)
 

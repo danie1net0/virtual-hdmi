@@ -65,6 +65,10 @@ modules) are notes, not defaults.
 - `CHANGELOG.md`: one `## vX.Y.Z (date)` section per release, newest first; the top one equals
   `__version__` in `virtual_monitor/__init__.py`. Pushing the tag makes CI create the GitLab release
   from that section (`tests/test_release.py` checks both).
+- `.github/workflows/release.yml`: the only thing GitHub runs. When the mirror pushes the tag, it
+  creates the GitHub release, with the same section as notes and the tag's files in
+  `virtual-monitor-vX.Y.Z.tar.gz`, whose downloads GitHub counts (`tests/test_github_release.py`
+  runs its script). It does not wait for the pipeline of the tag, so tag only a commit that passed.
 - `tests/mutation/`: the mutation gate behind `tests/check-mutations.sh` (see Tests).
 - `get.sh`: `curl | bash` installer. Downloads the GitLab archive of `VERSION` (default `master`)
   and runs `install.sh` with the options after `--`.

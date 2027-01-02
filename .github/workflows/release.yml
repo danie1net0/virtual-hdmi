@@ -1,0 +1,52 @@
+# Creates the GitHub release of a version tag when the GitLab mirror pushes it: the tag's files in
+# one archive, whose downloads GitHub counts, and the CHANGELOG.md section as notes. Everything else
+# of CI is in .gitlab-ci.yml. tests/test_github_release.py runs the script below.
+
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          package="virtual-monitor-$GITHUB_REF_NAME"
+
+          # Release notes show every line break, so a change goes in one line
+          awk -v tag="$GITHUB_REF_NAME" '
+              /^## / { inside = ($2 == tag); next }
+              !inside { next }
+              /^  / { sub(/^ +/, " "); printf "%s", $0; next }
+              { printf "\n%s", $0 }
+          ' CHANGELOG.md > release-notes.md
+          grep -q . release-notes.md
+
+          cat >> release-notes.md <<NOTES
+
+          ## Install
+
+          Download \`$package.tar.gz\` below, then:
+
+          \`\`\`bash
+          tar -xzf $package.tar.gz
+          bash $package/install.sh
+          \`\`\`
+
+          Run it without sudo.
+          NOTES
+
+          git archive --format=tar.gz --prefix="$package/" --output="$package.tar.gz" HEAD
+          gh release create "$GITHUB_REF_NAME" "$package.tar.gz" --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes-file release-notes.md
